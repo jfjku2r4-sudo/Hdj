@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
@@ -9,12 +10,15 @@ class LocalDB {
   LocalDB._();
   Database? _db;
 
+  /// يزيد كلما حُفظ/حُذف ناتج، لتحدّث الشاشات قوائمها
+  static final ValueNotifier<int> outputsChanged = ValueNotifier<int>(0);
+
   Future<void> init() async {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, 'studyspark_local.db');
     _db = await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           // معرّف الرسالة القادمة من السحابة لمنع تكرارها
@@ -28,8 +32,12 @@ class LocalDB {
           await db.execute('ALTER TABLE friends ADD COLUMN avatar TEXT');
           await db.execute('ALTER TABLE friends ADD COLUMN avatar_checked INTEGER DEFAULT 0');
         }
+        if (oldVersion < 4) {
+          await _createOutputs(db);
+        }
       },
       onCreate: (db, version) async {
+        await _createOutputs(db);
         await db.execute('''
           CREATE TABLE users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -108,6 +116,65 @@ class LocalDB {
         ''');
       },
     );
+  }
+
+  static Future<void> _createOutputs(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS outputs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tool TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        content_id INTEGER,
+        content_title TEXT,
+        created_at TEXT NOT NULL
+      )
+    ''');
+  }
+
+  // ---------------------------------------------------------------- نواتج الأدوات (محفوظة دائمًا)
+
+  Future<int> saveOutput({
+    required String tool,
+    required String title,
+    required String body,
+    int? contentId,
+    String contentTitle = '',
+  }) async {
+    final id = await _db!.insert('outputs', {
+      'tool': tool,
+      'title': title,
+      'body': body,
+      'content_id': contentId,
+      'content_title': contentTitle,
+      'created_at': DateTime.now().toIso8601String(),
+    });
+    outputsChanged.value++;
+    return id;
+  }
+
+  Future<void> updateOutput(int id, {String? title, String? body}) async {
+    final u = <String, dynamic>{};
+    if (title != null) u['title'] = title;
+    if (body != null) u['body'] = body;
+    if (u.isEmpty) return;
+    await _db!.update('outputs', u, where: 'id = ?', whereArgs: [id]);
+    outputsChanged.value++;
+  }
+
+  Future<List<Map<String, dynamic>>> getOutputs(String tool) async {
+    return List<Map<String, dynamic>>.from(
+        await _db!.query('outputs', where: 'tool = ?', whereArgs: [tool], orderBy: 'id DESC'));
+  }
+
+  Future<void> deleteOutput(int id) async {
+    await _db!.delete('outputs', where: 'id = ?', whereArgs: [id]);
+    outputsChanged.value++;
+  }
+
+  Future<Map<String, dynamic>?> getContentById(int id) async {
+    final r = await _db!.query('contents', where: 'id = ?', whereArgs: [id], limit: 1);
+    return r.isEmpty ? null : r.first;
   }
 
   String _generateUniqueUserCode() {
@@ -320,7 +387,7 @@ class LocalDB {
   }
 
   /// حفظ رسالة وصلت من السحابة. تتجاهل الرسالة لو كانت محفوظة من قبل (نفس remote_id).
-  Future<void> receiveRemoteMessage({
+  Future<bool> receiveRemoteMessage({
     required String remoteId,
     required String fromCode,
     required String body,
@@ -328,7 +395,7 @@ class LocalDB {
     String? challengePayload,
     String? createdAt,
   }) async {
-    await _db!.insert(
+    final id = await _db!.insert(
       'messages',
       {
         'friend_code': fromCode,
@@ -341,6 +408,7 @@ class LocalDB {
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
+    return id > 0;
   }
 
   Future<void> sendMessage({
