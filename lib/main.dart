@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'services/local_db.dart';
+import 'services/notification_service.dart';
 import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 
@@ -33,6 +34,8 @@ AppPalette paletteById(String id) =>
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await LocalDB.instance.init();
+  await NotificationService.init();
+  await NotificationService.initBackground();
   final user = await LocalDB.instance.getCurrentUser();
   String lang = 'ar';
   String theme = 'violet';
