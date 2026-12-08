@@ -35,7 +35,6 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await LocalDB.instance.init();
   await NotificationService.init();
-  await NotificationService.initBackground();
   final user = await LocalDB.instance.getCurrentUser();
   String lang = 'ar';
   String theme = 'violet';
