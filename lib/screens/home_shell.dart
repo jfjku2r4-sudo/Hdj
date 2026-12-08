@@ -38,7 +38,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // إشعارات حقيقية: إذن الإشعارات + الفحص الدوري في الخلفية + تذكير الجدول
     await NotificationService.init();
     await NotificationService.requestPermission();
-    await NotificationService.registerBackground();
     await NotificationService.rescheduleStudyReminders();
   }
 

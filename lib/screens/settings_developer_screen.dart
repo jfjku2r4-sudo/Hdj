@@ -506,8 +506,8 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
                   _nStudy, (v) => _nStudy = v),
               Text(
                 tr(context,
-                    'رسائل الأصدقاء تصل فورًا والتطبيق مفتوح أو في الخلفية، وتتأخر حتى حوالي 15 دقيقة لو كان مغلقًا تمامًا (قيد من أندرويد).',
-                    'Friend messages arrive instantly while the app is open or in the background, and up to ~15 minutes later if fully closed (an Android limit).'),
+                    'رسائل الأصدقاء تصلك كإشعار ما دام التطبيق مفتوحًا أو في الخلفية. أما التذكيرات والبومودورو فتعمل حتى والتطبيق مغلق.',
+                    'Friend messages notify you while the app is open or in the background. Reminders and Pomodoro work even when the app is closed.'),
                 style: const TextStyle(color: Colors.grey, fontSize: 12),
               ),
               const SizedBox(height: 8),
