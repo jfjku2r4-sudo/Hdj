@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../l10n.dart';
 import '../services/local_db.dart';
+import '../services/notification_service.dart';
 import '../services/sync_service.dart';
 import 'studio_screen.dart';
 import 'pomodoro_schedule_screen.dart';
@@ -34,11 +35,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final u = await LocalDB.instance.getCurrentUser();
     if (u == null) return;
     OnlineSyncService.start(u['unique_code'].toString(), u['name'].toString());
+    // إشعارات حقيقية: إذن الإشعارات + الفحص الدوري في الخلفية + تذكير الجدول
+    await NotificationService.init();
+    await NotificationService.requestPermission();
+    await NotificationService.registerBackground();
+    await NotificationService.rescheduleStudyReminders();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // عند الرجوع للتطبيق نسحب الرسائل الجديدة فوراً
+    OnlineSyncService.appForeground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
       OnlineSyncService.pollOnce();
     }

@@ -1,6 +1,8 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../l10n.dart';
 import '../services/ai_service.dart';
+import '../services/local_db.dart';
 import '../services/session.dart';
 import '../widgets.dart';
 
@@ -51,6 +53,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
     _toBottom();
     try {
       await future;
+      await _persist(q);
     } catch (e) {
       if (mounted) {
         _ctrl.text = q;
@@ -59,6 +62,24 @@ class _AiChatScreenState extends State<AiChatScreen> {
     } finally {
       if (mounted) setState(() => _sending = false);
       _toBottom();
+    }
+  }
+
+  /// يحفظ المحادثة في قاعدة البيانات (تُحدَّث نفس المحادثة بدل إنشاء نسخة جديدة)
+  Future<void> _persist(String firstQuestion) async {
+    final body = jsonEncode(_ss.chat);
+    final id = _ss.chatOutputId;
+    if (id == null) {
+      final t = firstQuestion.length > 50 ? '${firstQuestion.substring(0, 50)}…' : firstQuestion;
+      _ss.chatOutputId = await LocalDB.instance.saveOutput(
+        tool: 'chat',
+        title: t,
+        body: body,
+        contentId: _ss.contentId,
+        contentTitle: _ss.contentTitle,
+      );
+    } else {
+      await LocalDB.instance.updateOutput(id, body: body);
     }
   }
 
@@ -73,7 +94,12 @@ class _AiChatScreenState extends State<AiChatScreen> {
           IconButton(
             tooltip: tr(context, 'محادثة جديدة', 'New chat'),
             icon: const Icon(Icons.delete_sweep_rounded),
-            onPressed: _sending ? null : () => setState(() => _ss.chat.clear()),
+            onPressed: _sending
+                ? null
+                : () => setState(() {
+                      _ss.chat = [];
+                      _ss.chatOutputId = null;
+                    }),
           ),
         ],
       ),

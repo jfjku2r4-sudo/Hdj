@@ -4,6 +4,7 @@ import '../services/ai_service.dart';
 import '../services/session.dart';
 import '../services/text_utils.dart';
 import '../widgets.dart';
+import 'tool_hub_screen.dart';
 
 /// استخراج الأسئلة من صور الامتحانات، اختيار بعضها، وتجهيز برومبتات (صورة امتحان / PDF / أسئلة وإجابات)
 class QuestionsScreen extends StatefulWidget {
@@ -113,10 +114,12 @@ class _QuestionsScreenState extends State<QuestionsScreen> {
           'correct any letter, number (keep the same digit script) or symbol.\n\n${lines.join('\n')}';
       title = tr(context, 'الأسئلة مع الإجابات والشرح', 'Questions with answers');
     }
+    final outBlocks = [for (final c in chunks(prompt)) ResultBlock('', c)];
+    saveTextOutput('questions', title, outBlocks);
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => ResultScreen(
         title: title,
-        blocks: [for (final c in chunks(prompt)) ResultBlock('', c)],
+        blocks: outBlocks,
         fileName: 'questions_prompt.txt',
         hint: kind == 'exam' && lines.length > 8
             ? tr(context, '⚠️ عدد الأسئلة كبير وقد يصغر الخط داخل الصفحة.', '⚠️ Many questions: the font may get small.')

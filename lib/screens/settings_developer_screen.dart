@@ -8,6 +8,7 @@ import '../l10n.dart';
 import '../main.dart';
 import '../services/ai_service.dart';
 import '../services/local_db.dart';
+import '../services/notification_service.dart';
 import '../services/session.dart';
 import '../services/sync_service.dart';
 import '../widgets.dart';
@@ -36,6 +37,9 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
   List<String> _models = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'];
   bool _checking = false;
   bool _hasDevPhoto = false;
+  bool _nMsg = true;
+  bool _nStudy = true;
+  bool _nFocus = true;
 
   @override
   void initState() {
@@ -43,9 +47,36 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
     _load();
     OnlineSyncService.refreshVerified();
     OnlineSyncService.changes.addListener(_onSync);
+    _loadNotif();
     rootBundle.load(kDeveloperPhoto).then((_) {
       if (mounted) setState(() => _hasDevPhoto = true);
     }).catchError((_) {});
+  }
+
+  Future<void> _loadNotif() async {
+    final m = await NotificationService.isEnabled(NotificationService.kMessages);
+    final st = await NotificationService.isEnabled(NotificationService.kStudy);
+    final f = await NotificationService.isEnabled(NotificationService.kFocus);
+    if (mounted) {
+      setState(() {
+        _nMsg = m;
+        _nStudy = st;
+        _nFocus = f;
+      });
+    }
+  }
+
+  Widget _notifSwitch(String key, String ar, String en, bool value, void Function(bool) set) {
+    return SwitchListTile(
+      contentPadding: EdgeInsets.zero,
+      title: Text(tr(context, ar, en)),
+      value: value,
+      onChanged: (v) async {
+        setState(() => set(v));
+        await NotificationService.setEnabled(key, v);
+        if (v) await NotificationService.requestPermission();
+      },
+    );
   }
 
   void _onSync() {
@@ -456,6 +487,37 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
                 title: const Text('Instagram'),
                 subtitle: Text(tr(context, 'اضغط للانتقال إلى الحساب', 'Tap to open')),
                 onTap: () => openLink(context, kInstagramLink),
+              ),
+            ],
+          )),
+          const SizedBox(height: 14),
+
+          // الإشعارات
+          _card(Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(tr(context, '🔔 الإشعارات', '🔔 Notifications'),
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              _notifSwitch(NotificationService.kMessages, 'رسائل وتحديات الأصدقاء', 'Friend messages & challenges',
+                  _nMsg, (v) => _nMsg = v),
+              _notifSwitch(NotificationService.kFocus, 'انتهاء جلسة التركيز (بومودورو)', 'Pomodoro session end',
+                  _nFocus, (v) => _nFocus = v),
+              _notifSwitch(NotificationService.kStudy, 'تذكير بمواعيد الجدول الدراسي', 'Study timetable reminders',
+                  _nStudy, (v) => _nStudy = v),
+              Text(
+                tr(context,
+                    'رسائل الأصدقاء تصل فورًا والتطبيق مفتوح أو في الخلفية، وتتأخر حتى حوالي 15 دقيقة لو كان مغلقًا تمامًا (قيد من أندرويد).',
+                    'Friend messages arrive instantly while the app is open or in the background, and up to ~15 minutes later if fully closed (an Android limit).'),
+                style: const TextStyle(color: Colors.grey, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await NotificationService.requestPermission();
+                  await NotificationService.showTest();
+                },
+                icon: const Icon(Icons.notifications_active_outlined),
+                label: Text(tr(context, 'اختبار الإشعارات', 'Test notification')),
               ),
             ],
           )),
