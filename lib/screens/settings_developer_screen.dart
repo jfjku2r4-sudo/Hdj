@@ -13,7 +13,6 @@ import '../services/session.dart';
 import '../services/sync_service.dart';
 import '../widgets.dart';
 import 'auth_screen.dart';
-import 'comments_screen.dart';
 
 const String kDeveloperName = 'محمد عبد الله';
 const String kDeveloperNameEn = 'Mohamed Abdullah';
@@ -340,18 +339,6 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
             );
           }),
           const SizedBox(height: 12),
-          Card(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            child: ListTile(
-              leading: const Icon(Icons.forum_rounded, color: Colors.deepPurple),
-              title: Text(tr(context, '💬 التعليقات', '💬 Comments'),
-                  style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text(tr(context, 'اكتب رأيك ويراه جميع المستخدمين', 'Write your opinion — everyone can see it')),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CommentsScreen())),
-            ),
-          ),
-          const SizedBox(height: 16),
 
           // المظهر واللغة
           _card(Column(
@@ -545,73 +532,6 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
           )),
           const SizedBox(height: 14),
 
-          // صفحة المطور
-          Card(
-            color: cs.primaryContainer,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-            child: Padding(
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                children: [
-                  UserAvatar(
-                    name: ar ? kDeveloperName : kDeveloperNameEn,
-                    radius: 48,
-                    asset: _hasDevPhoto ? kDeveloperPhoto : null,
-                    verified: true,
-                  ),
-                  const SizedBox(height: 10),
-                  Text(tr(context, 'صفحة المطور', 'Developer'),
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          tr(context, 'تصميم وتطوير: $kDeveloperName', 'Designed & developed by: $kDeveloperNameEn'),
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      const VerifiedBadge(size: 18),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(tr(context, 'حساب موثّق', 'Verified account'), style: const TextStyle(fontSize: 12)),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      IconButton.filled(
-                        tooltip: 'Facebook',
-                        style: IconButton.styleFrom(backgroundColor: const Color(0xFF1877F2)),
-                        onPressed: () => openLink(context, kFacebookLink),
-                        icon: const Icon(Icons.facebook),
-                      ),
-                      const SizedBox(width: 10),
-                      IconButton.filled(
-                        tooltip: 'Instagram',
-                        style: IconButton.styleFrom(backgroundColor: const Color(0xFFE1306C)),
-                        onPressed: () => openLink(context, kInstagramLink),
-                        icon: const Icon(Icons.camera_alt_rounded),
-                      ),
-                      const SizedBox(width: 10),
-                      IconButton.filled(
-                        tooltip: 'WhatsApp',
-                        style: IconButton.styleFrom(backgroundColor: const Color(0xFF25D366)),
-                        onPressed: () => openLink(context, kWhatsAppLink),
-                        icon: const Icon(Icons.chat),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(tr(context, 'جميع الحقوق محفوظة © 2026', 'All rights reserved © 2026'),
-                      style: const TextStyle(fontSize: 13)),
-                ],
-              ),
-            ),
-          ),
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: _logout,

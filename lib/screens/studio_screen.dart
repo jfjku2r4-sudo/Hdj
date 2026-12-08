@@ -481,11 +481,63 @@ class _StudioScreenState extends State<StudioScreen> {
 
   // ------------------------------------------------------------ الواجهة
 
+  Future<void> _lessonDialog() async {
+    final lessonCtrl = TextEditingController();
+    final gradeCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr(ctx, 'درس من الاسم والصف', 'Lesson from name & grade')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: lessonCtrl,
+              decoration: InputDecoration(labelText: tr(ctx, 'اسم الدرس', 'Lesson name')),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: gradeCtrl,
+              decoration: InputDecoration(
+                  labelText: tr(ctx, 'الصف الدراسي', 'School grade'),
+                  hintText: tr(ctx, 'مثال: الصف الثاني الثانوي', 'e.g. Grade 10')),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr(ctx, 'إلغاء', 'Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr(ctx, 'إنشاء الدرس', 'Create lesson'))),
+        ],
+      ),
+    );
+    final lesson = lessonCtrl.text.trim();
+    final grade = gradeCtrl.text.trim();
+    if (ok != true || lesson.isEmpty || !mounted) return;
+    final cfg = await _cfg();
+    if (cfg == null || !mounted) return;
+    final ar = isAr(context);
+    await _run(tr(context, 'جارٍ إنشاء الدرس...', 'Creating the lesson...'), () async {
+      final text = await ContentEngine.generateLesson(cfg, lesson, grade.isEmpty ? 'general' : grade, ar);
+      if (text.trim().isEmpty) throw Exception(ar ? 'لم يتم إنشاء نص.' : 'No text was generated.');
+      _ss.setContent(newUnits: [Unit(lesson, text.trim())], kind: 'page', src: 'lesson');
+      final title = grade.isEmpty ? lesson : '$lesson - $grade';
+      final cid = await LocalDB.instance.saveContent(title, 'lesson', _ss.storageText);
+      _ss.bind(cid, title);
+      if (mounted) toast(context, ar ? '✅ تم إنشاء الدرس، جرّب الملخص أو الاختبار' : '✅ Lesson ready — try Summary or Quiz');
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final has = _ss.hasContent;
     final tiles = <Widget>[
+      ActionTile(
+        icon: Icons.auto_stories_rounded,
+        label: tr(context, 'درس بالاسم والصف', 'Lesson by name'),
+        color: const Color(0xFF8B5CF6),
+        onTap: _busy ? null : _lessonDialog,
+      ),
       ActionTile(
         icon: Icons.summarize_rounded,
         label: tr(context, 'ملخص', 'Summary'),

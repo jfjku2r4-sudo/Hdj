@@ -419,4 +419,82 @@ class OnlineSyncService {
       throw Exception('فشل إرسال التعليق (${res.statusCode})');
     }
   }
+
+  // ---------------------------------------------------------------- المنشورات (posts = comments) والإعجابات والردود
+  // comments/{postId}        -> {name, code, text, ts}
+  // likes/{postId}/{CODE}    -> true
+  // replies/{postId}/{pushId}-> {name, code, text, ts}
+
+  static String _now() => DateTime.now().toUtc().toIso8601String();
+
+  /// عدد الإعجابات ومن أعجب بكل منشور
+  static Future<Map<String, Set<String>>> fetchLikes() async {
+    if (!isConfigured) return {};
+    final res = await http.get(_uri('likes')).timeout(_timeout);
+    if (res.statusCode != 200) throw Exception('likes ${res.statusCode}');
+    final out = <String, Set<String>>{};
+    if (res.body == 'null') return out;
+    final d = jsonDecode(res.body);
+    if (d is Map) {
+      d.forEach((post, v) {
+        if (v is Map) out[post.toString()] = v.keys.map((e) => e.toString()).toSet();
+      });
+    }
+    return out;
+  }
+
+  static Future<void> setLike(String postId, String code, bool on) async {
+    if (!isConfigured) throw Exception('offline');
+    final uri = _uri('likes/$postId/$code');
+    final res = on
+        ? await http.put(uri, body: 'true').timeout(_timeout)
+        : await http.delete(uri).timeout(_timeout);
+    if (res.statusCode != 200) throw Exception('like ${res.statusCode}');
+  }
+
+  /// ردود منشور واحد (الأقدم أولاً)
+  static Future<List<Map<String, dynamic>>> fetchReplies(String postId) async {
+    if (!isConfigured) return [];
+    final res = await http.get(_uri('replies/$postId')).timeout(_timeout);
+    if (res.statusCode != 200) throw Exception('replies ${res.statusCode}');
+    if (res.body == 'null') return [];
+    final d = jsonDecode(res.body);
+    final list = <Map<String, dynamic>>[];
+    if (d is Map) {
+      d.forEach((k, v) {
+        if (v is Map) list.add({...Map<String, dynamic>.from(v), 'id': k.toString()});
+      });
+    }
+    list.sort((a, b) => (a['id'] as String).compareTo(b['id'] as String));
+    return list;
+  }
+
+  /// عدد الردود لكل منشور (عبر shallow حتى لا نحمّل النصوص)
+  static Future<Map<String, int>> fetchReplyCounts() async {
+    if (!isConfigured) return {};
+    final res = await http.get(_uri('replies').replace(queryParameters: {'shallow': 'true'})).timeout(_timeout);
+    if (res.statusCode != 200 || res.body == 'null') return {};
+    final d = jsonDecode(res.body);
+    final out = <String, int>{};
+    if (d is Map) {
+      for (final k in d.keys) {
+        out[k.toString()] = 1; // يوجد ردود (العدد الدقيق يظهر داخل المنشور)
+      }
+    }
+    return out;
+  }
+
+  static Future<void> postReply({
+    required String postId,
+    required String code,
+    required String name,
+    required String text,
+  }) async {
+    if (!isConfigured) throw Exception('offline');
+    final res = await http
+        .post(_uri('replies/$postId'),
+            body: jsonEncode({'code': code, 'name': name, 'text': text, 'ts': _now()}))
+        .timeout(_timeout);
+    if (res.statusCode != 200) throw Exception('reply ${res.statusCode}');
+  }
 }
