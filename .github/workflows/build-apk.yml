@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -51,6 +54,16 @@ jobs:
           rm -rf test
 
       # مفتاح توقيع ثابت: يسمح بتحديث التطبيق فوق النسخة القديمة دون حذفها (وتبقى بياناتك)
+      # بدون إذن INTERNET في نسخة release يفشل أي اتصال بالشبكة (يظهر كأن الإنترنت مقطوع)
+      - name: Ensure INTERNET permission
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          if ! grep -q "android.permission.INTERNET" "$M"; then
+            sed -i '0,/<application/s//<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' "$M"
+          fi
+          grep -n "INTERNET" "$M"
+
       - name: Restore fixed signing key
         run: |
           mkdir -p ~/.android
@@ -129,10 +142,22 @@ jobs:
 
       - name: Build Release APK
         working-directory: ${{ env.APP_DIR }}
-        run: flutter build apk --release --dart-define=CLOUD_URL=${{ vars.CLOUD_URL || 'https://hamo-a8a89-default-rtdb.asia-southeast1.firebasedatabase.app' }}
+        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=GH_REPO=${{ github.repository }} --dart-define=CLOUD_URL=${{ vars.CLOUD_URL || 'https://hamo-a8a89-default-rtdb.asia-southeast1.firebasedatabase.app' }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: StudySpark-apk
           path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+
+      # ينشر الـ APK في Releases ليظهر للمستخدمين تنبيه التحديث داخل التطبيق
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp "${{ env.APP_DIR }}/build/app/outputs/flutter-apk/app-release.apk" StudySpark.apk
+          gh release create "v${{ github.run_number }}" StudySpark.apk \
+            --repo "${{ github.repository }}" \
+            --title "StudySpark v${{ github.run_number }}" \
+            --notes "نسخة رقم ${{ github.run_number }} — حدّث التطبيق من هذا الإصدار." \
+            --latest
