@@ -1,18 +1,13 @@
-import 'dart:ui' show DartPluginRegistrant;
-import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
-import 'package:workmanager/workmanager.dart';
 import 'local_db.dart';
-import 'sync_service.dart';
 import 'text_utils.dart';
 
 /// الإشعارات الحقيقية للتطبيق:
 ///  - انتهاء جلسة البومودورو (تعمل والتطبيق مغلق)
 ///  - تذكير بمواعيد الجدول الدراسي قبل البدء بـ 10 دقائق (تعمل والتطبيق مغلق)
-///  - رسائل وتحديات الأصدقاء: فورًا لو التطبيق شغّال في الخلفية، وكل ~15 دقيقة تقريبًا لو مغلق
-///    (أندرويد يمنع الفحص الأسرع من ذلك دون سيرفر إشعارات مدفوع).
+///  - رسائل وتحديات الأصدقاء: فورًا ما دام التطبيق مفتوحًا أو في الخلفية (لحين يوقفه النظام)
 class NotificationService {
   static final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   static bool _ready = false;
@@ -20,7 +15,6 @@ class NotificationService {
   static const int _pomodoroId = 100;
   static const int _studyBase = 2000;
   static const int _studyMax = 2999;
-  static const String _bgTaskName = 'ss_inbox_poll';
 
   // مفاتيح الإعدادات
   static const String kMessages = 'notif_messages';
@@ -249,45 +243,4 @@ class NotificationService {
       }
     } catch (_) {}
   }
-
-  // ------------------------------------------------------------ الفحص الدوري في الخلفية
-
-  static Future<void> initBackground() async {
-    try {
-      await Workmanager().initialize(backgroundDispatcher);
-    } catch (_) {}
-  }
-
-  static Future<void> registerBackground() async {
-    try {
-      await Workmanager().registerPeriodicTask(
-        _bgTaskName,
-        _bgTaskName,
-        frequency: const Duration(minutes: 15),
-        constraints: Constraints(networkType: NetworkType.connected),
-      );
-    } catch (_) {}
-  }
-
-  static Future<void> cancelBackground() async {
-    try {
-      await Workmanager().cancelByUniqueName(_bgTaskName);
-    } catch (_) {}
-  }
-}
-
-/// نقطة دخول العمل الخلفي (يُشغَّل من النظام حتى والتطبيق مغلق)
-@pragma('vm:entry-point')
-void backgroundDispatcher() {
-  Workmanager().executeTask((task, inputData) async {
-    try {
-      WidgetsFlutterBinding.ensureInitialized();
-      DartPluginRegistrant.ensureInitialized();
-      await LocalDB.instance.init();
-      await NotificationService.init();
-      await OnlineSyncService.backgroundPoll();
-      await NotificationService.rescheduleStudyReminders();
-    } catch (_) {}
-    return true;
-  });
 }
