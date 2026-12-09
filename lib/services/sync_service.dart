@@ -34,7 +34,7 @@ class OnlineSyncService {
       cloudBaseUrl.startsWith('https://') && !cloudBaseUrl.contains('YOUR-');
 
   static const Duration _timeout = Duration(seconds: 15);
-  static const Duration _pollEvery = Duration(seconds: 3);
+  static const Duration _pollEvery = Duration(seconds: 6);
 
   /// صيغة كود المستخدم: حرفان إنجليزيان ثم شرطة ثم 6 أرقام (مثال: AB-492011)
   static final RegExp codePattern = RegExp(r'^[A-Z]{2}-\d{6}$');
@@ -51,6 +51,7 @@ class OnlineSyncService {
   static Set<String> _verified = {};
   static DateTime? _verifiedAt;
   static bool _polling = false;
+  static bool _again = false;
   static String? _myCode;
 
   static Uri _uri(String path) => Uri.parse('$cloudBaseUrl/$path.json');
@@ -139,18 +140,78 @@ class OnlineSyncService {
     }
     pollOnce();
     _timer = Timer.periodic(_pollEvery, (_) => pollOnce());
+    _startStream(myCode);
   }
 
   static void stop() {
     _timer?.cancel();
     _timer = null;
     _myCode = null;
+    _closeStream();
+  }
+
+  // ---------------------------------------------------------------- بث لحظي (Server-Sent Events)
+
+  /// يُعيد فتح البث (مثلاً عند العودة للتطبيق بعد الخلفية)
+  static void restartStream() {
+    final me = _myCode;
+    if (me != null) _startStream(me);
+  }
+
+  static http.Client? _streamClient;
+  static int _streamGen = 0;
+
+  static void _closeStream() {
+    _streamGen++;
+    try {
+      _streamClient?.close();
+    } catch (_) {}
+    _streamClient = null;
+  }
+
+  /// يفتح اتصالًا مفتوحًا مع صندوق الوارد: أي رسالة جديدة تصل فورًا بدون انتظار الفحص الدوري.
+  static void _startStream(String me) {
+    _closeStream();
+    final gen = _streamGen;
+    () async {
+      var delay = 2;
+      while (gen == _streamGen && _myCode == me) {
+        final client = http.Client();
+        _streamClient = client;
+        try {
+          final req = http.Request('GET', _uri('inbox/$me'));
+          req.headers['Accept'] = 'text/event-stream';
+          final resp = await client.send(req).timeout(_timeout);
+          if (resp.statusCode == 200) {
+            delay = 2;
+            await for (final chunk in resp.stream.transform(utf8.decoder)) {
+              if (gen != _streamGen) break;
+              if (chunk.contains('event: put') || chunk.contains('event: patch')) {
+                // وصل شيء جديد في الصندوق
+                if (!chunk.contains('"data":null')) pollOnce();
+              }
+            }
+          }
+        } catch (_) {
+          // ينقطع الاتصال أحيانًا؛ نعيد المحاولة
+        } finally {
+          client.close();
+        }
+        if (gen != _streamGen) return;
+        await Future.delayed(Duration(seconds: delay));
+        if (delay < 30) delay *= 2;
+      }
+    }();
   }
 
   /// يسحب الرسائل الجديدة مرة واحدة (يُستدعى تلقائياً، ويمكن استدعاؤه عند فتح التطبيق).
   static Future<void> pollOnce() async {
     final me = _myCode;
-    if (me == null || _polling) return;
+    if (me == null) return;
+    if (_polling) {
+      _again = true;
+      return;
+    }
     _polling = true;
     try {
       final res = await http.get(_uri('inbox/$me')).timeout(_timeout);
@@ -179,6 +240,10 @@ class OnlineSyncService {
       // مفيش إنترنت أو السيرفر مش متاح — نحاول لاحقاً
     } finally {
       _polling = false;
+      if (_again) {
+        _again = false;
+        pollOnce();
+      }
     }
   }
 

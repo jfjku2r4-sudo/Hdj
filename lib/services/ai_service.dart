@@ -65,6 +65,14 @@ class ContentEngine {
 
   static String errText(Object e, bool ar) {
     final s = e.toString();
+    if (s.contains('IMAGE_UNSUPPORTED')) {
+      return ar
+          ? '⚠️ مفتاحك الحالي لا يدعم توليد الصور (يحتاج مفتاحًا/خطة تدعم نماذج الصور مثل gemini-2.5-flash-image). باقي المميزات تعمل كالمعتاد.'
+          : '⚠️ Your key does not support image generation (needs a key/plan with image models such as gemini-2.5-flash-image). Everything else still works.';
+    }
+    if (s.contains('NO_IMAGE')) {
+      return ar ? '⚠️ لم يُنتج النموذج صورة لهذا الوصف. غيّر الوصف وحاول مجددًا.' : '⚠️ The model returned no image. Rephrase and try again.';
+    }
     if (e is SocketException || s.contains('SocketException') || s.contains('ClientException')) {
       final d = s.length > 170 ? s.substring(0, 170) : s;
       return ar
@@ -400,6 +408,70 @@ class ContentEngine {
       hist.removeLast();
       rethrow;
     }
+  }
+
+  // ------------------------------------------------------------ توليد الصور
+
+  /// نماذج توليد الصور المحتملة (تُجرَّب بالترتيب حتى ينجح أحدها)
+  static const List<String> imageModels = [
+    'gemini-2.5-flash-image',
+    'gemini-2.0-flash-preview-image-generation',
+    'gemini-2.0-flash-exp-image-generation',
+  ];
+
+  /// يولّد صورة من وصف نصي. يرجع bytes أو يرمي Exception برسالة مفهومة لو المفتاح لا يدعم ذلك.
+  static Future<Uint8List> generateImage(AiCfg c, String prompt, {Uint8List? reference}) async {
+    Object? lastErr;
+    for (final model in imageModels) {
+      try {
+        final parts = <Map<String, dynamic>>[
+          {'text': prompt},
+          if (reference != null)
+            {
+              'inline_data': {'mime_type': 'image/jpeg', 'data': base64Encode(reference)}
+            },
+        ];
+        final res = await http
+            .post(Uri.parse('$_base/models/$model:generateContent'),
+                headers: _headers(c.apiKey),
+                body: jsonEncode({
+                  'contents': [
+                    {'role': 'user', 'parts': parts}
+                  ],
+                  'generationConfig': {
+                    'responseModalities': ['TEXT', 'IMAGE']
+                  },
+                }))
+            .timeout(const Duration(minutes: 3));
+        final raw = utf8.decode(res.bodyBytes);
+        if (res.statusCode != 200) {
+          lastErr = ApiException(res.statusCode, raw);
+          // 404 = الموديل غير موجود؛ 400/403 = المفتاح لا يدعم الصور — نجرب التالي
+          if (res.statusCode == 429) throw lastErr;
+          continue;
+        }
+        final data = jsonDecode(raw);
+        final cands = data['candidates'];
+        if (cands is List && cands.isNotEmpty) {
+          final ps = cands[0]['content']?['parts'];
+          if (ps is List) {
+            for (final p in ps) {
+              final inl = p['inlineData'] ?? p['inline_data'];
+              if (inl is Map && inl['data'] is String) {
+                return base64Decode(inl['data'] as String);
+              }
+            }
+          }
+        }
+        lastErr = Exception('NO_IMAGE');
+      } on TimeoutException {
+        rethrow;
+      } catch (e) {
+        if (e is ApiException && e.status == 429) rethrow;
+        lastErr = e;
+      }
+    }
+    throw Exception('IMAGE_UNSUPPORTED: $lastErr');
   }
 
   // ------------------------------------------------------------ مساعد حر + توليد درس

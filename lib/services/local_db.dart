@@ -411,14 +411,14 @@ class LocalDB {
     return id > 0;
   }
 
-  Future<void> sendMessage({
+  Future<int> sendMessage({
     required String friendCode,
     required String senderCode,
     required String body,
     String msgType = 'text',
     String? challengePayload,
   }) async {
-    await _db!.insert('messages', {
+    return await _db!.insert('messages', {
       'friend_code': friendCode,
       'sender_code': senderCode,
       'body': body,
