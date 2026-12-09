@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../chat_style.dart';
 import '../l10n.dart';
 import '../services/ai_service.dart';
 import '../services/local_db.dart';
@@ -18,12 +19,14 @@ class _AiChatScreenState extends State<AiChatScreen> {
   final _ss = StudySession.I;
   final _ctrl = TextEditingController();
   final _scroll = ScrollController();
+  final ChatStyleController _style = ChatStyleController('ai_file');
   bool _sending = false;
 
   @override
   void dispose() {
     _ctrl.dispose();
     _scroll.dispose();
+    _style.dispose();
     super.dispose();
   }
 
@@ -91,6 +94,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
       appBar: AppBar(
         title: Text(tr(context, 'اسأل عن الملف', 'Ask about the file')),
         actions: [
+          IconButton(tooltip: tr(context, 'الثيم والخلفية', 'Theme & background'), onPressed: () => _style.showPicker(context), icon: const Icon(Icons.palette_outlined)),
           IconButton(
             tooltip: tr(context, 'محادثة جديدة', 'New chat'),
             icon: const Icon(Icons.delete_sweep_rounded),
@@ -103,7 +107,9 @@ class _AiChatScreenState extends State<AiChatScreen> {
           ),
         ],
       ),
-      body: Column(
+      body: ChatBackdrop(
+        style: _style,
+        child: Column(
         children: [
           Expanded(
             child: msgs.isEmpty
@@ -133,51 +139,23 @@ class _AiChatScreenState extends State<AiChatScreen> {
                       }
                       final m = msgs[i];
                       final mine = m['role'] == 'user';
-                      return Align(
-                        alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-                        child: Container(
-                          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.82),
-                          margin: const EdgeInsets.symmetric(vertical: 4),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: mine ? cs.primaryContainer : cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: SelectableText(m['text'] ?? '', style: const TextStyle(height: 1.6)),
-                        ),
+                      return ChatBubble(
+                        style: _style,
+                        mine: mine,
+                        builder: (fg) => SelectableText(m['text'] ?? '', style: TextStyle(color: fg, height: 1.6)),
                       );
                     },
                   ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _ctrl,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      decoration: InputDecoration(
-                        hintText: tr(context, 'اكتب سؤالك...', 'Type your question...'),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: _sending ? null : _send,
-                    icon: const Icon(Icons.send_rounded),
-                  ),
-                ],
-              ),
-            ),
+          ChatInputBar(
+            style: _style,
+            controller: _ctrl,
+            hint: tr(context, 'اكتب سؤالك...', 'Type your question...'),
+            sending: _sending,
+            onSend: _send,
           ),
         ],
+        ),
       ),
     );
   }

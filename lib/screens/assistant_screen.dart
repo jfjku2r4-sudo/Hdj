@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import '../chat_style.dart';
 import '../l10n.dart';
 import '../services/ai_service.dart';
 import '../services/local_db.dart';
@@ -50,6 +51,7 @@ class AssistantChatScreen extends StatefulWidget {
 class _AssistantChatScreenState extends State<AssistantChatScreen> {
   final _ctrl = TextEditingController();
   final _scroll = ScrollController();
+  final ChatStyleController _style = ChatStyleController('ai');
   late List<Map<String, String>> _msgs;
   int? _outId;
   bool _sending = false;
@@ -65,6 +67,7 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   void dispose() {
     _ctrl.dispose();
     _scroll.dispose();
+    _style.dispose();
     super.dispose();
   }
 
@@ -116,8 +119,13 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(tr(context, 'المساعد الذكي', 'AI Assistant'))),
-      body: Column(
+      appBar: AppBar(
+        title: Text(tr(context, 'المساعد الذكي', 'AI Assistant')),
+        actions: [IconButton(tooltip: tr(context, 'الثيم والخلفية', 'Theme & background'), onPressed: () => _style.showPicker(context), icon: const Icon(Icons.palette_outlined))],
+      ),
+      body: ChatBackdrop(
+        style: _style,
+        child: Column(
         children: [
           Expanded(
             child: _msgs.isEmpty
@@ -147,48 +155,23 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                       }
                       final m = _msgs[i];
                       final mine = m['role'] == 'user';
-                      return Align(
-                        alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-                        child: Container(
-                          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.82),
-                          margin: const EdgeInsets.symmetric(vertical: 4),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: mine ? cs.primaryContainer : cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: SelectableText(m['text'] ?? '', style: const TextStyle(height: 1.6)),
-                        ),
+                      return ChatBubble(
+                        style: _style,
+                        mine: mine,
+                        builder: (fg) => SelectableText(m['text'] ?? '', style: TextStyle(color: fg, height: 1.6)),
                       );
                     },
                   ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _ctrl,
-                      minLines: 1,
-                      maxLines: 4,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      decoration: InputDecoration(
-                        hintText: tr(context, 'اكتب سؤالك...', 'Type your question...'),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(onPressed: _sending ? null : _send, icon: const Icon(Icons.send_rounded)),
-                ],
-              ),
-            ),
+          ChatInputBar(
+            style: _style,
+            controller: _ctrl,
+            hint: tr(context, 'اكتب سؤالك...', 'Type your question...'),
+            sending: _sending,
+            onSend: _send,
           ),
         ],
+        ),
       ),
     );
   }

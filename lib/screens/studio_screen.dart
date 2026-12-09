@@ -10,6 +10,7 @@ import '../services/session.dart';
 import '../services/text_utils.dart';
 import '../widgets.dart';
 import 'chat_screen.dart';
+import 'image_gen_screen.dart';
 import 'questions_screen.dart';
 import 'quiz_screens.dart';
 import 'search_screen.dart';
@@ -106,6 +107,7 @@ class _StudioScreenState extends State<StudioScreen> {
     required String newLabel,
     required Future<void> Function() onCreate,
     Future<void> Function(Map<String, dynamic> row)? onOpen,
+    bool needsContent = true,
   }) {
     _push(ToolHubScreen(
       tool: tool,
@@ -115,6 +117,7 @@ class _StudioScreenState extends State<StudioScreen> {
       newLabel: newLabel,
       onCreate: onCreate,
       onOpen: onOpen ?? _openText,
+      needsContent: needsContent,
     ));
   }
 
@@ -532,6 +535,23 @@ class _StudioScreenState extends State<StudioScreen> {
     final cs = Theme.of(context).colorScheme;
     final has = _ss.hasContent;
     final tiles = <Widget>[
+      ActionTile(
+        icon: Icons.brush_rounded,
+        label: tr(context, 'إنشاء صورة', 'Create image'),
+        color: const Color(0xFFF43F5E),
+        onTap: _busy
+            ? null
+            : () => _hub(
+                  tool: 'imagegen',
+                  title: tr(context, 'الصور المُنشأة', 'Generated images'),
+                  icon: Icons.brush_rounded,
+                  color: const Color(0xFFF43F5E),
+                  newLabel: tr(context, 'إنشاء صورة جديدة', 'Create a new image'),
+                  needsContent: false,
+                  onCreate: () async => _push(const ImageGenScreen()),
+                  onOpen: (row) => openSavedGenImage(context, row),
+                ),
+      ),
       ActionTile(
         icon: Icons.auto_stories_rounded,
         label: tr(context, 'درس بالاسم والصف', 'Lesson by name'),

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../chat_style.dart';
 import '../l10n.dart';
 import '../services/ai_service.dart';
 import '../services/local_db.dart';
@@ -11,8 +12,10 @@ import '../services/sync_service.dart';
 import '../widgets.dart';
 import 'quiz_screens.dart';
 
+/// يعرض إما الأصدقاء (challenges=false) أو صفحة التحديات المستقلة (challenges=true)
 class FriendsChallengeScreen extends StatefulWidget {
-  const FriendsChallengeScreen({super.key});
+  final bool challenges;
+  const FriendsChallengeScreen({super.key, this.challenges = false});
 
   @override
   State<FriendsChallengeScreen> createState() => _FriendsChallengeScreenState();
@@ -23,7 +26,6 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
   List<Map<String, dynamic>> _friends = [];
   List<Map<String, dynamic>> _challenges = [];
   final _codeCtrl = TextEditingController();
-  final _nameCtrl = TextEditingController();
   bool _busy = false;
 
   @override
@@ -41,7 +43,6 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
   void dispose() {
     OnlineSyncService.changes.removeListener(_refresh);
     _codeCtrl.dispose();
-    _nameCtrl.dispose();
     super.dispose();
   }
 
@@ -79,8 +80,6 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
 
   Future<void> _addFriend() async {
     final code = _codeCtrl.text.trim().toUpperCase();
-    var name = _nameCtrl.text.trim();
-
     if (!OnlineSyncService.codePattern.hasMatch(code)) {
       toast(context, tr(context, 'الرقم غير صحيح. الصيغة: حرفان ثم شرطة ثم 6 أرقام (مثال: AB-492011)',
           'Invalid number. Format: two letters, a dash, 6 digits (e.g. AB-492011)'));
@@ -90,8 +89,13 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
       toast(context, tr(context, 'ده رقمك أنت 😄', 'That is your own number 😄'));
       return;
     }
-
+    if (_friends.any((f) => f['friend_code'].toString() == code)) {
+      toast(context, tr(context, 'هذا الصديق مضاف بالفعل', 'Already in your friends'));
+      return;
+    }
+    var name = code;
     if (OnlineSyncService.isConfigured) {
+      setState(() => _busy = true);
       try {
         final profile = await OnlineSyncService.lookupUserByCode(code);
         if (!mounted) return;
@@ -99,20 +103,23 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
           toast(context, tr(context, 'هذا الرقم غير مسجل. تأكد منه مع صديقك.', 'This number is not registered. Check it with your friend.'));
           return;
         }
-        if (name.isEmpty) name = (profile['name'] ?? code).toString();
+        final n = (profile['name'] ?? '').toString().trim();
+        if (n.isNotEmpty) name = n;
       } catch (_) {
         if (mounted) toast(context, tr(context, 'تعذر الاتصال بالإنترنت، حاول مرة أخرى.', 'No connection, please try again.'));
         return;
+      } finally {
+        if (mounted) setState(() => _busy = false);
       }
-    } else if (name.isEmpty) {
-      toast(context, tr(context, 'اكتب اسم الصديق', "Enter your friend's name"));
-      return;
     }
-
     await LocalDB.instance.addFriend(code, name);
     _codeCtrl.clear();
-    _nameCtrl.clear();
+    FocusScope.of(context).unfocus();
     await _refresh();
+    OnlineSyncService.refreshFriendAvatars().then((c) {
+      if (c) _refresh();
+    });
+    if (mounted) toast(context, tr(context, '✅ تمت إضافة $name', '✅ Added $name'));
   }
 
   /// يسأل عن عدد أسئلة التحدي
@@ -275,13 +282,124 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
     await _refresh();
   }
 
+  Widget _challengesPage(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final done = _challenges.where((c) => c['status'] == 'done' || (c['opponent_score'] ?? 0) > 0).toList();
+    var wins = 0, losses = 0;
+    for (final c in done) {
+      final a = (c['my_score'] ?? 0) as int, b = (c['opponent_score'] ?? 0) as int;
+      if (a > b) wins++;
+      if (a < b) losses++;
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(tr(context, 'التحديات', 'Challenges'), style: const TextStyle(fontWeight: FontWeight.bold)),
+        centerTitle: true,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (!OnlineSyncService.isConfigured) const _OfflineBanner(),
+          GradientCard(
+            colors: [const Color(0xFFEF4444), cs.primary],
+            child: Row(
+              children: [
+                const Icon(Icons.emoji_events_rounded, color: Colors.white, size: 44),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(tr(context, 'ساحة التحدي ⚔️', 'Challenge arena ⚔️'),
+                          style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 4),
+                      Text(tr(context, 'فوز: $wins   •   خسارة: $losses   •   الإجمالي: ${_challenges.length}',
+                              'Wins: $wins  •  Losses: $losses  •  Total: ${_challenges.length}'),
+                          style: const TextStyle(color: Colors.white70)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(tr(context, '⚔️ تحدَّ صديقًا (اضغط على اسمه)', '⚔️ Challenge a friend (tap a name)'),
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          if (_friends.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(tr(context, 'أضف أصدقاء أولًا من تبويب الأصدقاء.', 'Add friends first from the Friends tab.'),
+                  textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
+            ),
+          if (_friends.isNotEmpty)
+            SizedBox(
+              height: 104,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final f in _friends)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: _busy ? null : () => _createChallenge(f['friend_code'].toString()),
+                      child: Container(
+                        width: 86,
+                        padding: const EdgeInsets.all(8),
+                        child: Column(
+                          children: [
+                            UserAvatar(
+                              name: f['friend_name'].toString(),
+                              b64: (f['avatar'] ?? '').toString(),
+                              verified: OnlineSyncService.isVerified(f['friend_code'].toString()),
+                              radius: 26,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(f['friend_name'].toString(),
+                                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          if (_busy) const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator()),
+          const SizedBox(height: 8),
+          Text(tr(context, '🏆 سجل التحديات', '🏆 Challenges'),
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          for (final ch in _challenges)
+            Card(
+              child: ListTile(
+                onLongPress: () => copyText(context, ch['challenge_code'].toString()),
+                leading: const Icon(Icons.emoji_events, color: Colors.amber),
+                title: Text('${ch['title']} (${ch['challenge_code']})'),
+                subtitle: Text(
+                    '${tr(context, 'ضد', 'vs')}: ${ch['opponent_code']}\n${tr(context, 'نتيجتك', 'You')}: ${ch['my_score']}  |  ${tr(context, 'نتيجته', 'Them')}: ${ch['status'] == 'done' || ch['opponent_score'] > 0 ? ch['opponent_score'] : '—'}'),
+                isThreeLine: true,
+                trailing: FilledButton(
+                  onPressed: () => _playChallenge(ch),
+                  child: Text(tr(context, 'ابدأ', 'Play')),
+                ),
+              ),
+            ),
+          if (_challenges.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(tr(context, 'لا توجد تحديات بعد. اختر صديقًا وابدأ!', 'No challenges yet. Pick a friend and start!'),
+                  textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey)),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.challenges) return _challengesPage(context);
     final myCode = _myCode.isEmpty ? '---' : _myCode;
     final cs = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: Text(tr(context, 'الأصدقاء والتحديات', 'Friends & Challenges'))),
+      appBar: AppBar(title: Text(tr(context, 'الأصدقاء', 'Friends'), style: const TextStyle(fontWeight: FontWeight.bold)), centerTitle: true),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -324,7 +442,7 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(tr(context, '➕ إضافة صديق عبر رقمه الخاص', '➕ Add a friend by their number'),
+                  Text(tr(context, '➕ أضف صديقًا بكتابة رقمه فقط — سيظهر اسمه تلقائيًا', '➕ Add a friend by number only — their name appears automatically'),
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 8),
                   Row(
@@ -338,12 +456,6 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _nameCtrl,
-                          decoration: InputDecoration(hintText: tr(context, 'الاسم (اختياري)', 'Name (optional)')),
-                        ),
-                      ),
                       IconButton.filled(onPressed: _addFriend, icon: const Icon(Icons.person_add)),
                     ],
                   ),
@@ -393,34 +505,11 @@ class _FriendsChallengeScreenState extends State<FriendsChallengeScreen> {
                         ),
                       ),
                     ),
-                    IconButton(
-                      tooltip: tr(context, 'تحدي اختبار', 'Quiz challenge'),
-                      icon: const Icon(Icons.sports_esports, color: Colors.deepOrange),
-                      onPressed: _busy ? null : () => _createChallenge(f['friend_code'].toString()),
-                    ),
                   ],
                 ),
               ),
             ),
           if (_busy) const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator()),
-          const SizedBox(height: 16),
-          Text(tr(context, '🏆 سجل التحديات', '🏆 Challenges'),
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-          for (final ch in _challenges)
-            Card(
-              child: ListTile(
-                onLongPress: () => copyText(context, ch['challenge_code'].toString()),
-                leading: const Icon(Icons.emoji_events, color: Colors.amber),
-                title: Text('${ch['title']} (${ch['challenge_code']})'),
-                subtitle: Text(
-                    '${tr(context, 'ضد', 'vs')}: ${ch['opponent_code']}\n${tr(context, 'نتيجتك', 'You')}: ${ch['my_score']}  |  ${tr(context, 'نتيجته', 'Them')}: ${ch['status'] == 'done' || ch['opponent_score'] > 0 ? ch['opponent_score'] : '—'}'),
-                isThreeLine: true,
-                trailing: FilledButton(
-                  onPressed: () => _playChallenge(ch),
-                  child: Text(tr(context, 'ابدأ', 'Play')),
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -448,32 +537,6 @@ class _OfflineBanner extends StatelessWidget {
   }
 }
 
-class _ChatTheme {
-  final String id;
-  final String ar;
-  final String en;
-  final List<Color>? bg;
-  final Color? mine;
-  final Color? theirs;
-  final Color? mineText;
-  final Color? theirsText;
-  const _ChatTheme(this.id, this.ar, this.en, this.bg, this.mine, this.theirs, this.mineText, this.theirsText);
-}
-
-const List<_ChatTheme> _chatThemes = [
-  _ChatTheme('default', 'الافتراضي', 'Default', null, null, null, null, null),
-  _ChatTheme('ocean', '🌊 محيط', '🌊 Ocean', [Color(0xFFE0F2FE), Color(0xFFBAE6FD)], Color(0xFF0EA5E9),
-      Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFF0F172A)),
-  _ChatTheme('sunset', '🌅 غروب', '🌅 Sunset', [Color(0xFFFFEDD5), Color(0xFFFECACA)], Color(0xFFF97316),
-      Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFF1F2937)),
-  _ChatTheme('forest', '🌿 غابة', '🌿 Forest', [Color(0xFFDCFCE7), Color(0xFFBBF7D0)], Color(0xFF16A34A),
-      Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFF14532D)),
-  _ChatTheme('rose', '🌸 وردي', '🌸 Rose', [Color(0xFFFCE7F3), Color(0xFFFBCFE8)], Color(0xFFDB2777),
-      Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFF500724)),
-  _ChatTheme('night', '🌙 ليلي', '🌙 Night', [Color(0xFF0F172A), Color(0xFF1E1B4B)], Color(0xFF6366F1),
-      Color(0xFF334155), Color(0xFFFFFFFF), Color(0xFFF8FAFC)),
-];
-
 class FriendChatScreen extends StatefulWidget {
   final String friendCode;
   final String friendName;
@@ -495,73 +558,13 @@ class _FriendChatScreenState extends State<FriendChatScreen> {
   final _msgCtrl = TextEditingController();
   final _scroll = ScrollController();
   List<Map<String, dynamic>> _msgs = [];
-  bool _sending = false;
-  String _themeId = 'default';
-
-  _ChatTheme get _theme => _chatThemes.firstWhere((t) => t.id == _themeId, orElse: () => _chatThemes.first);
+  late final ChatStyleController _style = ChatStyleController(widget.friendCode);
 
   @override
   void initState() {
     super.initState();
     _load();
     OnlineSyncService.changes.addListener(_load);
-    _loadTheme();
-  }
-
-  Future<void> _loadTheme() async {
-    try {
-      final p = await SharedPreferences.getInstance();
-      final id = p.getString('chat_theme_${widget.friendCode}');
-      if (id != null && mounted) setState(() => _themeId = id);
-    } catch (_) {}
-  }
-
-  Future<void> _setTheme(String id) async {
-    setState(() => _themeId = id);
-    try {
-      final p = await SharedPreferences.getInstance();
-      await p.setString('chat_theme_${widget.friendCode}', id);
-    } catch (_) {}
-  }
-
-  void _pickTheme() {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(tr(ctx, 'ثيم المحادثة', 'Chat theme'),
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final t in _chatThemes)
-                    ChoiceChip(
-                      avatar: CircleAvatar(
-                        radius: 9,
-                        backgroundColor: t.mine ?? Theme.of(ctx).colorScheme.primary,
-                      ),
-                      label: Text(isAr(ctx) ? t.ar : t.en),
-                      selected: _themeId == t.id,
-                      onSelected: (_) {
-                        _setTheme(t.id);
-                        Navigator.pop(ctx);
-                      },
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   void _messageMenu(Map<String, dynamic> m) {
@@ -624,6 +627,7 @@ class _FriendChatScreenState extends State<FriendChatScreen> {
     OnlineSyncService.changes.removeListener(_load);
     _msgCtrl.dispose();
     _scroll.dispose();
+    _style.dispose();
     super.dispose();
   }
 
@@ -640,35 +644,33 @@ class _FriendChatScreenState extends State<FriendChatScreen> {
 
   Future<void> _send() async {
     final txt = _msgCtrl.text.trim();
-    if (txt.isEmpty || _sending) return;
-    setState(() => _sending = true);
+    if (txt.isEmpty) return;
+    // الرسالة تظهر فورًا، ثم تُرسل في الخلفية؛ لو فشلت تُحذف ويعود النص للخانة
+    _msgCtrl.clear();
+    final id = await LocalDB.instance.sendMessage(
+      friendCode: widget.friendCode,
+      senderCode: widget.myCode,
+      body: txt,
+    );
+    await _load();
     try {
-      // نرسل أونلاين أولاً؛ لو فشل نترك النص في الخانة ليعيد المحاولة
       await OnlineSyncService.pushMessage(
         toCode: widget.friendCode,
         fromCode: widget.myCode,
         body: txt,
       );
-      _msgCtrl.clear();
-      await LocalDB.instance.sendMessage(
-        friendCode: widget.friendCode,
-        senderCode: widget.myCode,
-        body: txt,
-      );
-      await _load();
     } catch (_) {
+      await LocalDB.instance.deleteMessage(id);
       if (mounted) {
+        _msgCtrl.text = txt;
         toast(context, tr(context, 'تعذر إرسال الرسالة. تأكد من الإنترنت وحاول مرة أخرى.', 'Could not send. Check your connection and try again.'));
+        await _load();
       }
-    } finally {
-      if (mounted) setState(() => _sending = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final t = _theme;
     final verified = OnlineSyncService.isVerified(widget.friendCode);
     final content = Column(
       children: [
@@ -682,56 +684,21 @@ class _FriendChatScreenState extends State<FriendChatScreen> {
             itemBuilder: (_, i) {
               final m = _msgs[i];
               final isMine = m['sender_code'] == widget.myCode;
-              final bubble = isMine ? (t.mine ?? cs.primaryContainer) : (t.theirs ?? cs.surfaceContainerHighest);
-              final fg = isMine ? t.mineText : t.theirsText;
-              return Align(
-                alignment: isMine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-                child: GestureDetector(
-                  onLongPress: () => _messageMenu(m),
-                  child: Container(
-                    constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-                    margin: const EdgeInsets.symmetric(vertical: 4),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: bubble,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Text(m['body'].toString(), style: fg == null ? null : TextStyle(color: fg)),
-                  ),
-                ),
+              return ChatBubble(
+                style: _style,
+                mine: isMine,
+                onLongPress: () => _messageMenu(m),
+                builder: (fg) => Text(m['body'].toString(), style: TextStyle(color: fg, height: 1.45)),
               );
             },
           ),
         ),
-        SafeArea(
-          top: false,
-          child: Container(
-            color: t.bg == null ? null : cs.surface.withAlpha(t.id == 'night' ? 0 : 200),
-            padding: const EdgeInsets.all(8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _msgCtrl,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _send(),
-                    decoration: InputDecoration(
-                      hintText: tr(context, 'اكتب رسالتك...', 'Type a message...'),
-                      filled: t.bg != null,
-                      fillColor: t.id == 'night' ? const Color(0xFF334155) : Colors.white,
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
-                    ),
-                    style: t.id == 'night' ? const TextStyle(color: Colors.white) : null,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  onPressed: _sending ? null : _send,
-                  icon: const Icon(Icons.send),
-                ),
-              ],
-            ),
-          ),
+        ChatInputBar(
+          style: _style,
+          controller: _msgCtrl,
+          hint: tr(context, 'اكتب رسالتك...', 'Type a message...'),
+          sending: false,
+          onSend: _send,
         ),
       ],
     );
@@ -756,20 +723,13 @@ class _FriendChatScreenState extends State<FriendChatScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: tr(context, 'ثيم المحادثة', 'Chat theme'),
-            onPressed: _pickTheme,
+            tooltip: tr(context, 'الثيم والخلفية', 'Theme & background'),
+            onPressed: () => _style.showPicker(context),
             icon: const Icon(Icons.palette_outlined),
           ),
         ],
       ),
-      body: t.bg == null
-          ? content
-          : Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(colors: t.bg!, begin: Alignment.topCenter, end: Alignment.bottomCenter),
-              ),
-              child: content,
-            ),
+      body: ChatBackdrop(style: _style, child: content),
     );
   }
 }

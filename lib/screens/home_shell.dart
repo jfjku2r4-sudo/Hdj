@@ -54,6 +54,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     OnlineSyncService.appForeground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed) {
       OnlineSyncService.pollOnce();
+      OnlineSyncService.restartStream();
     }
   }
 
@@ -62,59 +63,92 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     AssistantHub(),
     PomodoroScheduleScreen(),
     FriendsChallengeScreen(),
+    FriendsChallengeScreen(challenges: true),
     PostsScreen(),
     SettingsDeveloperScreen(),
     DeveloperScreen(),
   ];
 
+  final _visited = <int>{0};
+
+  static const _items = [
+    [Icons.auto_stories_outlined, Icons.auto_stories, 'الاستوديو', 'Studio'],
+    [Icons.smart_toy_outlined, Icons.smart_toy, 'المساعد', 'Assistant'],
+    [Icons.timer_outlined, Icons.timer, 'التركيز', 'Focus'],
+    [Icons.groups_outlined, Icons.groups, 'الأصدقاء', 'Friends'],
+    [Icons.emoji_events_outlined, Icons.emoji_events, 'التحديات', 'Challenges'],
+    [Icons.forum_outlined, Icons.forum, 'المنشورات', 'Posts'],
+    [Icons.settings_outlined, Icons.settings, 'الإعدادات', 'Settings'],
+    [Icons.verified_outlined, Icons.verified, 'المطور', 'Developer'],
+  ];
+
+  Widget _navBar(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: Theme.of(context).brightness == Brightness.dark ? const Color(0xFF1C1A2B) : Colors.white,
+      elevation: 12,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 66,
+          child: ListView.builder(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            itemCount: _items.length,
+            itemBuilder: (_, i) {
+              final it = _items[i];
+              final sel = i == _index;
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() {
+                  _index = i;
+                  _visited.add(i);
+                }),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: 80,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  decoration: BoxDecoration(
+                    color: sel ? cs.primary.withAlpha(30) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(sel ? it[1] as IconData : it[0] as IconData,
+                          color: sel ? cs.primary : Colors.grey, size: 24),
+                      const SizedBox(height: 2),
+                      Text(
+                        tr(context, it[2] as String, it[3] as String),
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: sel ? FontWeight.w800 : FontWeight.w500,
+                          color: sel ? cs.primary : Colors.grey,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      // IndexedStack يحافظ على حالة كل تبويب (مؤقت البومودورو، المحتوى المستخرج...)
-      body: IndexedStack(index: _index, children: _pages),
-      bottomNavigationBar: NavigationBar(
-        height: 64,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.auto_stories_outlined),
-            selectedIcon: const Icon(Icons.auto_stories),
-            label: tr(context, 'الاستوديو', 'Studio'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.smart_toy_outlined),
-            selectedIcon: const Icon(Icons.smart_toy),
-            label: tr(context, 'المساعد', 'Assistant'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.timer_outlined),
-            selectedIcon: const Icon(Icons.timer),
-            label: tr(context, 'التركيز', 'Focus'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.groups_outlined),
-            selectedIcon: const Icon(Icons.groups),
-            label: tr(context, 'الأصدقاء', 'Friends'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.forum_outlined),
-            selectedIcon: const Icon(Icons.forum),
-            label: tr(context, 'المنشورات', 'Posts'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.settings_outlined),
-            selectedIcon: const Icon(Icons.settings),
-            label: tr(context, 'الإعدادات', 'Settings'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.verified_outlined),
-            selectedIcon: const Icon(Icons.verified),
-            label: tr(context, 'المطور', 'Developer'),
-          ),
+      // IndexedStack يحافظ على حالة كل تبويب، وكل تبويب يُبنى عند أول زيارة فقط (فتح أسرع)
+      body: IndexedStack(
+        index: _index,
+        children: [
+          for (var i = 0; i < _pages.length; i++) _visited.contains(i) ? _pages[i] : const SizedBox.shrink(),
         ],
       ),
+      bottomNavigationBar: _navBar(context),
     );
   }
 }

@@ -235,15 +235,20 @@ class _AuthScreenState extends State<AuthScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
+                            tr(context, kAppNameAr, kAppNameEn),
+                            style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: cs.primary),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
                             isLogin
                                 ? tr(context, 'تسجيل الدخول', 'Sign in')
                                 : tr(context, 'إنشاء حساب جديد', 'Create an account'),
-                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            tr(context, 'منصتك المتكاملة للدراسة والتلخيص والتحديات وتنظيم الوقت',
-                                'Your all-in-one platform for study, summaries, challenges and planning'),
+                            tr(context, 'ذاكر أذكى، لا أكثر ✨ ملخصات واختبارات وتحديات ومساعد ذكي',
+                                'Study smarter ✨ summaries, quizzes, challenges & an AI tutor'),
                             textAlign: TextAlign.center,
                             style: const TextStyle(color: Colors.grey),
                           ),
