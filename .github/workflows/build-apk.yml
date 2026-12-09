@@ -64,6 +64,13 @@ jobs:
           fi
           grep -n "INTERNET" "$M"
 
+      - name: Set app name
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's|android:label="[^"]*"|android:label="ألمعي"|' "$M"
+          grep -n "android:label" "$M"
+
       - name: Restore fixed signing key
         run: |
           mkdir -p ~/.android
