@@ -20,12 +20,24 @@ class AppPalette {
       {this.dark = false});
 }
 
+/// اسم التطبيق
+const String kAppNameAr = 'ألمعي';
+const String kAppNameEn = 'Almaei';
+
 const List<AppPalette> kPalettes = [
   AppPalette('violet', '💜 بنفسجي', '💜 Violet', Color(0xFF6C2BD9), Color(0xFFFF6B35), Color(0xFF00B4D8)),
   AppPalette('calm', '🌿 هادئ', '🌿 Calm', Color(0xFF059669), Color(0xFFF59E0B), Color(0xFF0EA5E9)),
   AppPalette('night', '🌙 ليلي', '🌙 Night', Color(0xFF6366F1), Color(0xFF22D3EE), Color(0xFFA78BFA), dark: true),
   AppPalette('gold', '👑 ذهبي', '👑 Gold', Color(0xFFD97706), Color(0xFFDC2626), Color(0xFF0D9488)),
   AppPalette('fun', '🍬 مرح', '🍬 Fun', Color(0xFFDB2777), Color(0xFF7C3AED), Color(0xFFF97316)),
+  AppPalette('ocean', '🌊 محيط', '🌊 Ocean', Color(0xFF0369A1), Color(0xFF06B6D4), Color(0xFFF59E0B)),
+  AppPalette('sunset', '🌅 غروب', '🌅 Sunset', Color(0xFFEA580C), Color(0xFFDB2777), Color(0xFF7C3AED)),
+  AppPalette('rose', '🌸 وردي', '🌸 Rose', Color(0xFFE11D48), Color(0xFFF97316), Color(0xFF8B5CF6)),
+  AppPalette('mint', '🍃 نعناع', '🍃 Mint', Color(0xFF0D9488), Color(0xFF84CC16), Color(0xFF6366F1)),
+  AppPalette('galaxy', '🌌 مجرة', '🌌 Galaxy', Color(0xFF8B5CF6), Color(0xFFEC4899), Color(0xFF38BDF8), dark: true),
+  AppPalette('graphite', '🖤 فحمي', '🖤 Graphite', Color(0xFF94A3B8), Color(0xFFF59E0B), Color(0xFF34D399), dark: true),
+  AppPalette('neon', '⚡ نيون', '⚡ Neon', Color(0xFF22C55E), Color(0xFF22D3EE), Color(0xFFFACC15), dark: true),
+  AppPalette('coffee', '☕ قهوة', '☕ Coffee', Color(0xFF92400E), Color(0xFFB45309), Color(0xFF65A30D)),
 ];
 
 AppPalette paletteById(String id) =>
@@ -119,6 +131,28 @@ class StudySparkAppState extends State<StudySparkApp> {
     return base.copyWith(
       textTheme: GoogleFonts.cairoTextTheme(base.textTheme),
       scaffoldBackgroundColor: dark ? const Color(0xFF12101C) : const Color(0xFFF8F7FF),
+      appBarTheme: AppBarTheme(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: true,
+        titleTextStyle: GoogleFonts.cairo(
+            fontSize: 20, fontWeight: FontWeight.w800, color: scheme.onSurface),
+      ),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        color: dark ? const Color(0xFF1C1A2B) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          textStyle: GoogleFonts.cairo(fontWeight: FontWeight.w700),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+      ),
     );
   }
 
@@ -128,7 +162,7 @@ class StudySparkAppState extends State<StudySparkApp> {
     final useDark = _dark || p.dark;
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'StudySpark',
+      onGenerateTitle: (ctx) => Localizations.localeOf(ctx).languageCode == 'ar' ? kAppNameAr : kAppNameEn,
       locale: _locale,
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: const [
