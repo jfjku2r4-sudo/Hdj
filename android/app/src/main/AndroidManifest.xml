@@ -17,7 +17,7 @@
     </queries>
 
     <application
-        android:label="StudySpark"
+        android:label="ألمعي"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
