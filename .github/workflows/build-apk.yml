@@ -149,7 +149,7 @@ jobs:
 
       - name: Build Release APK
         working-directory: ${{ env.APP_DIR }}
-        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=GH_REPO=${{ github.repository }} --dart-define=CLOUD_URL=${{ vars.CLOUD_URL || 'https://hamo-a8a89-default-rtdb.asia-southeast1.firebasedatabase.app' }}
+        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=FIREBASE_API_KEY=${{ vars.FIREBASE_API_KEY }} --dart-define=CFG_SECRET=${{ secrets.CFG_SECRET }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=GH_REPO=${{ github.repository }} --dart-define=CLOUD_URL=${{ vars.CLOUD_URL || 'https://hamo-a8a89-default-rtdb.asia-southeast1.firebasedatabase.app' }}
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
