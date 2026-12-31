@@ -272,6 +272,7 @@ class ChatInputBar extends StatelessWidget {
   final String hint;
   final bool sending;
   final VoidCallback onSend;
+  final VoidCallback? onAttach;
   const ChatInputBar({
     super.key,
     required this.style,
@@ -279,6 +280,7 @@ class ChatInputBar extends StatelessWidget {
     required this.hint,
     required this.sending,
     required this.onSend,
+    this.onAttach,
   });
 
   @override
@@ -295,6 +297,13 @@ class ChatInputBar extends StatelessWidget {
             padding: const EdgeInsets.all(8),
             child: Row(
               children: [
+                if (onAttach != null) ...[
+                  IconButton.filledTonal(
+                    onPressed: sending ? null : onAttach,
+                    icon: const Icon(Icons.attach_file_rounded),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   child: TextField(
                     controller: controller,
