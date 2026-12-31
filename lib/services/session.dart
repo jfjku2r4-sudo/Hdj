@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'ai_service.dart';
-import 'local_db.dart';
+import 'key_store.dart';
 import 'text_utils.dart';
 
 /// حالة المحتوى الحالي (الملف/الفيديو المستخرج) المشتركة بين شاشات التطبيق.
@@ -96,11 +97,26 @@ class StudySession extends ChangeNotifier {
     contentTitle = title;
   }
 
-  /// يقرأ مفتاح API والموديل الحاليين من حساب المستخدم
+  static const String defaultGemini = 'gemini-3.5-flash-lite';
+  static const String defaultGroq = 'openai/gpt-oss-120b';
+
+  /// المفاتيح المشتركة + اختيار المستخدم للنموذج والموديل
   static Future<AiCfg?> cfg() async {
-    final u = await LocalDB.instance.getCurrentUser();
-    final key = (u?['api_key'] ?? '').toString().trim();
-    if (key.isEmpty) return null;
-    return AiCfg(key, (u?['model'] ?? 'gemini-2.5-flash').toString());
+    final keys = await KeyStore.load();
+    final gemini = keys['gemini']!;
+    final groq = keys['groq']!;
+    if (gemini.isEmpty && groq.isEmpty) return null;
+    final p = await SharedPreferences.getInstance();
+    var provider = p.getString('ai_provider') ?? 'gemini';
+    if (provider == 'gemini' && gemini.isEmpty) provider = 'groq';
+    if (provider == 'groq' && groq.isEmpty) provider = 'gemini';
+    return AiCfg(
+      provider: provider,
+      geminiModel: p.getString('model_gemini') ?? defaultGemini,
+      groqModel: p.getString('model_groq') ?? defaultGroq,
+      geminiKeys: gemini,
+      groqKeys: groq,
+      groqModels: p.getStringList('models_groq') ?? const [...ContentEngine.groqVisionModels],
+    );
   }
 }

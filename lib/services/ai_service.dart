@@ -18,9 +18,22 @@ class FileItem {
 
 /// إعدادات الاتصال بالموديل
 class AiCfg {
-  final String apiKey;
-  final String model;
-  const AiCfg(this.apiKey, this.model);
+  final String provider; // 'gemini' | 'groq'
+  final String geminiModel;
+  final String groqModel;
+  final List<String> geminiKeys;
+  final List<String> groqKeys;
+  final List<String> groqModels;
+  const AiCfg({
+    required this.provider,
+    required this.geminiModel,
+    required this.groqModel,
+    required this.geminiKeys,
+    required this.groqKeys,
+    this.groqModels = const [],
+  });
+
+  bool get useGroq => provider == 'groq' && groqKeys.isNotEmpty;
 }
 
 class ApiException implements Exception {
@@ -61,14 +74,166 @@ class ContentEngine {
   static Map<String, String> _headers(String apiKey) =>
       {'Content-Type': 'application/json', 'x-goog-api-key': apiKey};
 
+  // ------------------------------------------------------------ تبديل المفاتيح
+
+  static int _cursor = 0;
+  static final Map<String, DateTime> _resting = {};
+
+  static bool _keyProblem(Object e) {
+    if (e is ApiException) {
+      return const [401, 403, 429, 498, 500, 502, 503].contains(e.status) ||
+          e.body.contains('API_KEY_INVALID') ||
+          e.body.contains('API key not valid');
+    }
+    return e.toString().contains('IMAGE_UNSUPPORTED');
+  }
+
+  /// ينفّذ [run] بمفتاح، ولو المفتاح خلص أو مرفوض ينتقل للتالي.
+  static Future<T> _rotate<T>(List<String> keys, Future<T> Function(String key) run) async {
+    if (keys.isEmpty) throw Exception('NO_KEYS');
+    final start = _cursor++ % keys.length;
+    final ordered = [...keys.sublist(start), ...keys.sublist(0, start)];
+    final now = DateTime.now();
+    bool resting(String k) => _resting[k]?.isAfter(now) ?? false;
+    Object? last;
+    for (final k in [...ordered.where((k) => !resting(k)), ...ordered.where(resting)]) {
+      try {
+        return await run(k);
+      } catch (e) {
+        if (!_keyProblem(e)) rethrow;
+        if (e is ApiException && e.status == 429) {
+          _resting[k] = DateTime.now().add(const Duration(seconds: 60));
+        }
+        last = e;
+      }
+    }
+    throw last!;
+  }
+
+  static Future<T> _gemini<T>(AiCfg c, Future<T> Function(String key) run) {
+    if (c.geminiKeys.isEmpty) throw Exception('NEED_GEMINI');
+    return _rotate(c.geminiKeys, run);
+  }
+
+  // ------------------------------------------------------------ Groq
+
+  static const String _groqBase = 'https://api.groq.com/openai/v1';
+  static const List<String> groqVisionModels = ['qwen/qwen3.8-27b', 'meta-models/muse-spark-open', 'qwen/qwen3.6-27b'];
+
+  static Future<List<String>> listGroqModels(String apiKey) async {
+    final res = await http
+        .get(Uri.parse('$_groqBase/models'), headers: {'Authorization': 'Bearer $apiKey'})
+        .timeout(const Duration(seconds: 30));
+    if (res.statusCode != 200) throw ApiException(res.statusCode, utf8.decode(res.bodyBytes));
+    const bad = ['whisper', 'guard', 'tts', 'orpheus', 'embed'];
+    final out = <String>[
+      for (final m in (jsonDecode(utf8.decode(res.bodyBytes))['data'] as List))
+        if (!bad.any((b) => m['id'].toString().toLowerCase().contains(b))) m['id'].toString()
+    ]..sort();
+    return out;
+  }
+
+  /// يختار المزوّد المناسب: Groq لا يقرأ PDF ولا فيديو، والصور تحتاج موديل رؤية.
+  static Future<GenResult> _converse(AiCfg c, List<Map<String, dynamic>> contents,
+      {String? system, double temperature = 0.4, bool jsonMode = false}) {
+    var images = false;
+    var geminiOnly = false;
+    for (final m in contents) {
+      for (final p in m['parts'] as List) {
+        if (p['file_data'] != null) geminiOnly = true;
+        final mime = p['inline_data']?['mime_type']?.toString();
+        if (mime != null) {
+          if (mime.startsWith('image/')) {
+            images = true;
+          } else {
+            geminiOnly = true;
+          }
+        }
+      }
+    }
+    var model = c.groqModel;
+    if (c.useGroq && images && !groqVisionModels.contains(model)) {
+      final v = groqVisionModels.where(c.groqModels.contains);
+      if (v.isEmpty) {
+        geminiOnly = true;
+      } else {
+        model = v.first;
+      }
+    }
+    if (c.useGroq && !geminiOnly) {
+      return _rotate(c.groqKeys, (k) => _groqChat(k, model, contents, system, temperature));
+    }
+    return _gemini(
+        c,
+        (k) => _generate(
+            apiKey: k,
+            model: c.geminiModel,
+            contents: contents,
+            system: system,
+            temperature: temperature,
+            jsonMode: jsonMode));
+  }
+
+  static Future<GenResult> _groqChat(String apiKey, String model, List<Map<String, dynamic>> contents,
+      String? system, double temperature) async {
+    final messages = <Map<String, dynamic>>[
+      if (system != null) {'role': 'system', 'content': system},
+    ];
+    for (final m in contents) {
+      final parts = m['parts'] as List;
+      final role = m['role'] == 'model' ? 'assistant' : 'user';
+      if (parts.every((p) => p['text'] != null)) {
+        messages.add({'role': role, 'content': parts.map((p) => p['text']).join('\n\n')});
+      } else {
+        messages.add({
+          'role': role,
+          'content': [
+            for (final p in parts)
+              if (p['text'] != null)
+                {'type': 'text', 'text': p['text']}
+              else
+                {
+                  'type': 'image_url',
+                  'image_url': {'url': 'data:${p['inline_data']['mime_type']};base64,${p['inline_data']['data']}'}
+                }
+          ]
+        });
+      }
+    }
+    final res = await http
+        .post(Uri.parse('$_groqBase/chat/completions'),
+            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $apiKey'},
+            body: jsonEncode({'model': model, 'messages': messages, 'temperature': temperature}))
+        .timeout(const Duration(minutes: 5));
+    final raw = utf8.decode(res.bodyBytes);
+    if (res.statusCode != 200) throw ApiException(res.statusCode, raw);
+    final choice = jsonDecode(raw)['choices'][0];
+    final text = (choice['message']['content'] ?? '')
+        .toString()
+        .replaceAll(RegExp(r'<think>[\s\S]*?</think>'), '')
+        .trim();
+    return GenResult(text, (choice['finish_reason'] ?? '').toString());
+  }
+
   // ------------------------------------------------------------ أخطاء مفهومة للمستخدم
 
   static String errText(Object e, bool ar) {
     final s = e.toString();
+    if (s.contains('NO_KEYS')) {
+      return ar ? '⚠️ لا توجد مفاتيح ذكاء بعد. تواصل مع الأدمن.' : '⚠️ No AI keys yet. Contact the admin.';
+    }
+    if (s.contains('NEED_GEMINI')) {
+      return ar
+          ? '⚠️ هذه الميزة (PDF / فيديو / صور) تحتاج مفتاح Gemini. تواصل مع الأدمن.'
+          : '⚠️ This feature (PDF / video / images) needs a Gemini key. Contact the admin.';
+    }
+    if (s.contains('API 413')) {
+      return ar ? '⚠️ المحتوى أكبر من حد هذا الموديل. اختر Gemini أو قلّل الحجم.' : '⚠️ Too large for this model. Use Gemini or send less.';
+    }
     if (s.contains('IMAGE_UNSUPPORTED')) {
       return ar
-          ? '⚠️ مفتاحك الحالي لا يدعم توليد الصور (يحتاج مفتاحًا/خطة تدعم نماذج الصور مثل gemini-2.5-flash-image). باقي المميزات تعمل كالمعتاد.'
-          : '⚠️ Your key does not support image generation (needs a key/plan with image models such as gemini-2.5-flash-image). Everything else still works.';
+          ? '⚠️ مفتاحك الحالي لا يدعم توليد الصور (يحتاج مفتاحًا/خطة تدعم نماذج الصور مثل gemini-3.1-flash-image). باقي المميزات تعمل كالمعتاد.'
+          : '⚠️ Your key does not support image generation (needs a key/plan with image models such as gemini-3.1-flash-image). Everything else still works.';
     }
     if (s.contains('NO_IMAGE')) {
       return ar ? '⚠️ لم يُنتج النموذج صورة لهذا الوصف. غيّر الوصف وحاول مجددًا.' : '⚠️ The model returned no image. Rephrase and try again.';
@@ -87,7 +252,7 @@ class ContentEngine {
           ? '⚠️ تجاوزت حد الاستخدام المجاني لهذا الموديل. جرّب موديلاً آخر أو انتظر قليلاً.'
           : '⚠️ Free-tier limit reached for this model. Try another model or wait a bit.';
     }
-    if (s.contains('API_KEY_INVALID') || s.contains('API key not valid')) {
+    if (s.contains('API_KEY_INVALID') || s.contains('API key not valid') || s.contains('API 401')) {
       return ar ? '⚠️ مفتاح API غير صالح.' : '⚠️ Invalid API key.';
     }
     if (s.contains('503') || s.contains('UNAVAILABLE')) {
@@ -166,8 +331,13 @@ class ContentEngine {
 
   static Future<String> ask(AiCfg c, List<Map<String, dynamic>> parts,
       {double temp = 0.7, bool json = false}) async {
-    final r = await _generate(
-        apiKey: c.apiKey, model: c.model, parts: parts, temperature: temp, jsonMode: json);
+    final r = await _converse(
+        c,
+        [
+          {'role': 'user', 'parts': parts}
+        ],
+        temperature: temp,
+        jsonMode: json);
     return r.text;
   }
 
@@ -271,20 +441,28 @@ class ContentEngine {
         'separator line exactly like === PAGE 1 === (then === PAGE 2 === and so on) and nothing else on '
         'that line. Output ONLY the transcription: no comments and no other headings that are not in the file.';
     final total = files.fold<int>(0, (a, f) => a + f.data.length);
-    final parts = <Map<String, dynamic>>[];
-    for (final f in files) {
-      if (total > 14 * 1024 * 1024) {
-        final up = await _uploadStream(
-            c.apiKey, Stream<List<int>>.value(f.data), f.data.length, f.mime, f.name);
-        parts.add({
-          'file_data': {'mime_type': up['mime'], 'file_uri': up['uri']}
-        });
-      } else {
-        parts.add(filePart(f));
-      }
+    final allImages = files.every((f) => f.isImage);
+    if (allImages && total <= 14 * 1024 * 1024 && c.useGroq && files.length <= 3) {
+      return delatex(await ask(c, [...files.map(filePart), textPart(prompt)], temp: 0.0));
     }
-    parts.add(textPart(prompt));
-    return delatex(await ask(c, parts, temp: 0.0));
+    // الملف المرفوع يخص المفتاح الذي رفعه، لذلك الرفع والقراءة بنفس المفتاح
+    return _gemini(c, (key) async {
+      final parts = <Map<String, dynamic>>[];
+      for (final f in files) {
+        if (total > 14 * 1024 * 1024) {
+          final up = await _uploadStream(
+              key, Stream<List<int>>.value(f.data), f.data.length, f.mime, f.name);
+          parts.add({
+            'file_data': {'mime_type': up['mime'], 'file_uri': up['uri']}
+          });
+        } else {
+          parts.add(filePart(f));
+        }
+      }
+      parts.add(textPart(prompt));
+      final r = await _generate(apiKey: key, model: c.geminiModel, parts: parts, temperature: 0.0);
+      return delatex(r.text);
+    });
   }
 
   // ------------------------------------------------------------ الفيديو
@@ -304,7 +482,7 @@ class ContentEngine {
   }
 
   /// يستخرج الكلام من فيديو (رابط يوتيوب أو ملف مرفوع) ويكمل تلقائيًا لو انقطع الرد لطوله
-  static Future<List<Unit>> transcribeVideo(AiCfg c, Map<String, dynamic> videoPart,
+  static Future<List<Unit>> _transcribe(String key, String model, Map<String, dynamic> videoPart,
       {void Function(int round)? onRound}) async {
     final units = <Unit>[];
     final seen = <String>{};
@@ -312,8 +490,8 @@ class ContentEngine {
     for (var round = 0; round < 8; round++) {
       onRound?.call(round + 1);
       final r = await _generate(
-        apiKey: c.apiKey,
-        model: c.model,
+        apiKey: key,
+        model: model,
         parts: [videoPart, textPart(_videoPrompt(resume))],
         temperature: 0.0,
         lowRes: true,
@@ -337,25 +515,31 @@ class ContentEngine {
   }
 
   static Future<List<Unit>> extractYoutube(AiCfg c, String url, {void Function(int)? onRound}) {
-    return transcribeVideo(
+    return _gemini(
         c,
-        {
-          'file_data': {'file_uri': url}
-        },
-        onRound: onRound);
+        (key) => _transcribe(
+            key,
+            c.geminiModel,
+            {
+              'file_data': {'file_uri': url}
+            },
+            onRound: onRound));
   }
 
   static Future<List<Unit>> extractUploadedVideo(AiCfg c, String path, String mime,
-      {void Function(int)? onRound}) async {
-    final f = File(path);
-    final len = await f.length();
-    final up = await _uploadStream(c.apiKey, f.openRead(), len, mime, f.uri.pathSegments.last);
-    return transcribeVideo(
-        c,
-        {
-          'file_data': {'mime_type': up['mime'], 'file_uri': up['uri']}
-        },
-        onRound: onRound);
+      {void Function(int)? onRound}) {
+    return _gemini(c, (key) async {
+      final f = File(path);
+      final len = await f.length();
+      final up = await _uploadStream(key, f.openRead(), len, mime, f.uri.pathSegments.last);
+      return _transcribe(
+          key,
+          c.geminiModel,
+          {
+            'file_data': {'mime_type': up['mime'], 'file_uri': up['uri']}
+          },
+          onRound: onRound);
+    });
   }
 
   // ------------------------------------------------------------ التلخيص والبرومبتات
@@ -399,8 +583,7 @@ class ContentEngine {
           'Base your answers on the file; if something is not in it, say so, then help generally. '
           'Reply in the language the user writes in. Write math in plain text/Unicode, no LaTeX. '
           'Be clear and concise.\n\nFILE CONTENT:\n$content';
-      final r = await _generate(
-          apiKey: c.apiKey, model: c.model, contents: contents, system: system, temperature: 0.5);
+      final r = await _converse(c, contents, system: system, temperature: 0.5);
       final text = r.text.isEmpty ? '...' : r.text;
       hist.add({'role': 'model', 'text': text});
       return text;
@@ -414,13 +597,18 @@ class ContentEngine {
 
   /// نماذج توليد الصور المحتملة (تُجرَّب بالترتيب حتى ينجح أحدها)
   static const List<String> imageModels = [
+    'gemini-3.1-flash-image',
+    'gemini-3-pro-image-preview',
     'gemini-2.5-flash-image',
     'gemini-2.0-flash-preview-image-generation',
     'gemini-2.0-flash-exp-image-generation',
   ];
 
   /// يولّد صورة من وصف نصي. يرجع bytes أو يرمي Exception برسالة مفهومة لو المفتاح لا يدعم ذلك.
-  static Future<Uint8List> generateImage(AiCfg c, String prompt, {Uint8List? reference}) async {
+  static Future<Uint8List> generateImage(AiCfg c, String prompt, {Uint8List? reference}) =>
+      _gemini(c, (key) => _imageWith(key, prompt, reference));
+
+  static Future<Uint8List> _imageWith(String key, String prompt, Uint8List? reference) async {
     Object? lastErr;
     for (final model in imageModels) {
       try {
@@ -433,7 +621,7 @@ class ContentEngine {
         ];
         final res = await http
             .post(Uri.parse('$_base/models/$model:generateContent'),
-                headers: _headers(c.apiKey),
+                headers: _headers(key),
                 body: jsonEncode({
                   'contents': [
                     {'role': 'user', 'parts': parts}
@@ -476,29 +664,56 @@ class ContentEngine {
 
   // ------------------------------------------------------------ مساعد حر + توليد درس
 
-  /// مساعد ذكاء اصطناعي عام (بدون ملف) بذاكرة للمحادثة
-  static Future<String> assistantReply(
-      AiCfg c, List<Map<String, String>> hist, String question) async {
-    hist.add({'role': 'user', 'text': question});
+  /// مساعد ذكاء اصطناعي عام بذاكرة، ويقبل صورة أو ملفًا مع أي رسالة
+  static Future<String> assistantReply(AiCfg c, List<Map<String, String>> hist, String question,
+      {FileItem? attachment, String? attachmentPath}) async {
+    hist.add({
+      'role': 'user',
+      'text': question,
+      if (attachment != null && attachmentPath != null) ...{
+        'file': attachmentPath,
+        'name': attachment.name,
+        'mime': attachment.mime,
+      },
+    });
     try {
       var slice = hist.length > 24 ? hist.sublist(hist.length - 24) : List<Map<String, String>>.from(hist);
       while (slice.isNotEmpty && slice.first['role'] != 'user') {
         slice = slice.sublist(1);
       }
-      final contents = <Map<String, dynamic>>[
-        for (final m in slice)
-          {
-            'role': m['role'],
-            'parts': [
-              {'text': m['text']}
-            ]
-          }
-      ];
+      // نعيد إرسال آخر مرفقين فقط (وبحد 14MB) حتى لا يتضخم الطلب
+      final send = <int, List<int>>{};
+      var size = 0;
+      for (var i = slice.length - 1; i >= 0 && send.length < 2; i--) {
+        final path = slice[i]['file'];
+        if (path == null || !File(path).existsSync()) continue;
+        final bytes = await File(path).readAsBytes();
+        if (size + bytes.length > 14 * 1024 * 1024) break;
+        size += bytes.length;
+        send[i] = bytes;
+      }
+      final contents = <Map<String, dynamic>>[];
+      for (var i = 0; i < slice.length; i++) {
+        final m = slice[i];
+        final parts = <Map<String, dynamic>>[];
+        final bytes = send[i];
+        final mime = m['mime'] ?? '';
+        if (bytes != null && mime.startsWith('text/')) {
+          var t = utf8.decode(bytes, allowMalformed: true);
+          if (t.length > 100000) t = t.substring(0, 100000);
+          parts.add(textPart('FILE "${m['name']}":\n$t'));
+        } else if (bytes != null) {
+          parts.add(filePart(FileItem(Uint8List.fromList(bytes), mime, m['name'] ?? 'file')));
+        } else if (m['name'] != null) {
+          parts.add(textPart('[attached earlier: ${m['name']}]'));
+        }
+        parts.add(textPart(m['text'] ?? ''));
+        contents.add({'role': m['role'], 'parts': parts});
+      }
       const system = 'You are a friendly, smart study assistant for students. Answer any question clearly. '
           'Reply in the language the user writes in. Write math in plain text/Unicode, no LaTeX. '
           'Be accurate and concise, and explain step by step when helpful.';
-      final r = await _generate(
-          apiKey: c.apiKey, model: c.model, contents: contents, system: system, temperature: 0.6);
+      final r = await _converse(c, contents, system: system, temperature: 0.6);
       final text = r.text.isEmpty ? '...' : r.text;
       hist.add({'role': 'model', 'text': text});
       return text;
