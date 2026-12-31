@@ -46,7 +46,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
     final cfg = await StudySession.cfg();
     if (!mounted) return;
     if (cfg == null) {
-      toast(context, tr(context, 'أدخل مفتاح API من صفحة الإعدادات أولاً', 'Add your API key in Settings first'));
+      toast(context, tr(context, 'لا توجد مفاتيح ذكاء بعد. تواصل مع الأدمن', 'No AI keys yet. Contact the admin'));
       return;
     }
     _ctrl.clear();

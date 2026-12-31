@@ -51,7 +51,7 @@ class _StudioScreenState extends State<StudioScreen> {
   Future<AiCfg?> _cfg() async {
     final c = await StudySession.cfg();
     if (c == null && mounted) {
-      toast(context, tr(context, 'أدخل مفتاح API من صفحة الإعدادات أولاً', 'Add your API key in Settings first'));
+      toast(context, tr(context, 'لا توجد مفاتيح ذكاء بعد. تواصل مع الأدمن', 'No AI keys yet. Contact the admin'));
     }
     return c;
   }

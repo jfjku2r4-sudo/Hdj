@@ -37,7 +37,7 @@ class _QuestionsScreenState extends State<QuestionsScreen> {
     if (cfg == null) {
       setState(() {
         _loading = false;
-        _error = tr(context, 'أدخل مفتاح API من صفحة الإعدادات أولاً', 'Add your API key in Settings first');
+        _error = tr(context, 'لا توجد مفاتيح ذكاء بعد. تواصل مع الأدمن', 'No AI keys yet. Contact the admin');
       });
       return;
     }

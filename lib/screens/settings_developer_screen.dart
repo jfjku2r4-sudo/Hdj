@@ -1,17 +1,16 @@
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:image_picker/image_picker.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n.dart';
 import '../main.dart';
-import '../services/ai_service.dart';
 import '../services/local_db.dart';
 import '../services/notification_service.dart';
 import '../services/session.dart';
 import '../services/sync_service.dart';
 import '../widgets.dart';
+import '../widgets/model_picker.dart';
+import 'admin_screen.dart';
 import 'auth_screen.dart';
 
 const String kDeveloperName = 'محمد عبد الله';
@@ -31,10 +30,6 @@ class SettingsDeveloperScreen extends StatefulWidget {
 
 class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
   Map<String, dynamic>? _user;
-  final _keyCtrl = TextEditingController();
-  String _selectedModel = 'gemini-2.5-flash';
-  List<String> _models = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'];
-  bool _checking = false;
   bool _hasDevPhoto = false;
   bool _nMsg = true;
   bool _nStudy = true;
@@ -85,25 +80,12 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
   @override
   void dispose() {
     OnlineSyncService.changes.removeListener(_onSync);
-    _keyCtrl.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
     final u = await LocalDB.instance.getCurrentUser();
-    List<String> saved = [];
-    try {
-      final p = await SharedPreferences.getInstance();
-      saved = List<String>.from(jsonDecode(p.getString('models') ?? '[]') as List);
-    } catch (_) {}
-    if (!mounted) return;
-    setState(() {
-      _user = u;
-      _keyCtrl.text = (u?['api_key'] ?? '').toString();
-      _selectedModel = (u?['model'] ?? 'gemini-2.5-flash').toString();
-      if (saved.isNotEmpty) _models = saved;
-      if (!_models.contains(_selectedModel)) _models = [_selectedModel, ..._models];
-    });
+    if (mounted) setState(() => _user = u);
   }
 
   Future<void> _changeCover() async {
@@ -201,45 +183,6 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
     }
     await LocalDB.instance.setSecurity(ar ? kSecurityQuestions[qi][0] : kSecurityQuestions[qi][1], ansCtrl.text);
     if (mounted) toast(context, tr(context, 'تم حفظ سؤال الأمان ✅', 'Security question saved ✅'));
-  }
-
-  /// يتحقق من المفتاح ويجلب قائمة الموديلات المتاحة له
-  Future<void> _verifyKey() async {
-    final ar = isAr(context);
-    final key = _keyCtrl.text.trim();
-    if (key.isEmpty) {
-      toast(context, tr(context, 'اكتب مفتاح API أولاً', 'Enter your API key first'));
-      return;
-    }
-    setState(() => _checking = true);
-    try {
-      final list = await ContentEngine.listModels(key);
-      if (list.isEmpty) throw Exception(ar ? 'لا توجد موديلات متاحة لهذا المفتاح' : 'No models available for this key');
-      try {
-        final p = await SharedPreferences.getInstance();
-        await p.setString('models', jsonEncode(list));
-      } catch (_) {}
-      await LocalDB.instance.updateUserConfig(apiKey: key);
-      if (!mounted) return;
-      setState(() {
-        _models = list;
-        if (!list.contains(_selectedModel)) {
-          _selectedModel = list.contains('gemini-2.5-flash') ? 'gemini-2.5-flash' : list.first;
-        }
-      });
-      toast(context, ar ? '✅ المفتاح صالح (${list.length} موديل)' : '✅ Key is valid (${list.length} models)');
-    } catch (e) {
-      if (mounted) {
-        toast(context, ContentEngine.errText(e, ar));
-      }
-    } finally {
-      if (mounted) setState(() => _checking = false);
-    }
-  }
-
-  Future<void> _save() async {
-    await LocalDB.instance.updateUserConfig(apiKey: _keyCtrl.text.trim(), model: _selectedModel);
-    if (mounted) toast(context, tr(context, 'تم حفظ الإعدادات بنجاح ✅', 'Settings saved ✅'));
   }
 
   Future<void> _logout() async {
@@ -382,57 +325,8 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
           )),
           const SizedBox(height: 14),
 
-          // المفتاح والموديل
-          _card(Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(tr(context, '🔑 مفتاح الذكاء والموديل', '🔑 AI key & model'),
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              Text(
-                tr(context, 'احصل على مفتاح مجاني من aistudio.google.com', 'Get a free key from aistudio.google.com'),
-                style: const TextStyle(color: Colors.grey, fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _keyCtrl,
-                obscureText: true,
-                textDirection: TextDirection.ltr,
-                decoration: InputDecoration(
-                  labelText: 'API Key',
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: _checking ? null : _verifyKey,
-                icon: _checking
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.verified_outlined),
-                label: Text(tr(context, 'تحقق من المفتاح وحمّل الموديلات', 'Verify key & load models')),
-              ),
-              const SizedBox(height: 10),
-              InputDecorator(
-                decoration: InputDecoration(
-                  labelText: tr(context, 'الموديل النشط', 'Active model'),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    isExpanded: true,
-                    value: _selectedModel,
-                    items: [
-                      for (final m in _models) DropdownMenuItem<String>(value: m, child: Text(m)),
-                    ],
-                    onChanged: (v) => setState(() => _selectedModel = v ?? _selectedModel),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(onPressed: _save, child: Text(tr(context, 'حفظ الإعدادات', 'Save settings'))),
-            ],
-          )),
+          // النموذج والموديل
+          _card(const ModelPicker()),
           const SizedBox(height: 14),
 
           // بيانات الإدارة والدعم
@@ -521,6 +415,13 @@ class _SettingsDeveloperScreenState extends State<SettingsDeveloperScreen> {
                 onPressed: _changePasswordDialog,
                 icon: const Icon(Icons.password_rounded),
                 label: Text(tr(context, 'تغيير كلمة المرور', 'Change password')),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => const AdminScreen())),
+                icon: const Icon(Icons.admin_panel_settings_outlined),
+                label: Text(tr(context, 'لوحة الأدمن', 'Admin panel')),
               ),
               const SizedBox(height: 8),
               OutlinedButton.icon(

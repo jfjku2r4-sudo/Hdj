@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import '../chat_style.dart';
 import '../l10n.dart';
@@ -6,6 +9,7 @@ import '../services/ai_service.dart';
 import '../services/local_db.dart';
 import '../services/session.dart';
 import '../widgets.dart';
+import '../widgets/model_picker.dart';
 import 'tool_hub_screen.dart';
 
 /// قسم المساعد الذكي: محادثات حرة بدون ملفات، كل محادثة تُحفظ وتُستكمل لاحقًا
@@ -29,7 +33,8 @@ class AssistantHub extends StatelessWidget {
         try {
           final d = jsonDecode(row['body'].toString()) as List;
           hist = [
-            for (final m in d) {'role': (m['role'] ?? 'user').toString(), 'text': (m['text'] ?? '').toString()}
+            for (final m in d)
+              {for (final e in (m as Map).entries) e.key.toString(): e.value.toString()}
           ];
         } catch (_) {}
         await Navigator.of(context).push(MaterialPageRoute(
@@ -55,6 +60,40 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   late List<Map<String, String>> _msgs;
   int? _outId;
   bool _sending = false;
+  FileItem? _attach;
+
+  static const _mimes = {
+    'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'png': 'image/png', 'webp': 'image/webp',
+    'pdf': 'application/pdf', 'txt': 'text/plain', 'md': 'text/markdown', 'csv': 'text/csv',
+    'json': 'text/plain', 'py': 'text/plain', 'dart': 'text/plain', 'java': 'text/plain',
+    'c': 'text/plain', 'cpp': 'text/plain', 'js': 'text/plain', 'html': 'text/html',
+  };
+
+  Future<void> _pickAttachment() async {
+    final res = await FilePicker.platform
+        .pickFiles(type: FileType.custom, allowedExtensions: _mimes.keys.toList());
+    final f = res?.files.single;
+    final path = f?.path;
+    if (f == null || path == null || !mounted) return;
+    final mime = _mimes[(f.extension ?? '').toLowerCase()];
+    if (mime == null) return;
+    var item = FileItem(await File(path).readAsBytes(), mime, f.name);
+    if (item.isImage) item = (await ContentEngine.prepareImages([item])).first;
+    if (!mounted) return;
+    if (item.data.length > 14 * 1024 * 1024) {
+      toast(context, tr(context, 'الملف أكبر من 14 ميجا', 'File is larger than 14 MB'));
+      return;
+    }
+    setState(() => _attach = item);
+  }
+
+  Future<String> _keep(FileItem f) async {
+    final dir = await getApplicationDocumentsDirectory();
+    final ext = f.name.contains('.') ? f.name.split('.').last : 'bin';
+    final path = '${dir.path}/att_${DateTime.now().microsecondsSinceEpoch}.$ext';
+    await File(path).writeAsBytes(f.data);
+    return path;
+  }
 
   @override
   void initState() {
@@ -81,21 +120,26 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
   }
 
   Future<void> _send() async {
-    final q = _ctrl.text.trim();
-    if (q.isEmpty || _sending) return;
+    final typed = _ctrl.text.trim();
+    final file = _attach;
+    if ((typed.isEmpty && file == null) || _sending) return;
     final ar = isAr(context);
+    final q = typed.isNotEmpty ? typed : (ar ? 'اشرح هذا المرفق' : 'Explain this attachment');
+    setState(() => _sending = true); // يمنع الإرسال مرتين أثناء تحميل المفاتيح
     final cfg = await StudySession.cfg();
     if (!mounted) return;
     if (cfg == null) {
-      toast(context, tr(context, 'أدخل مفتاح API من صفحة الإعدادات أولاً', 'Add your API key in Settings first'));
+      setState(() => _sending = false);
+      toast(context, tr(context, 'لا توجد مفاتيح ذكاء بعد. تواصل مع الأدمن', 'No AI keys yet. Contact the admin'));
       return;
     }
     _ctrl.clear();
     setState(() => _sending = true);
-    final future = ContentEngine.assistantReply(cfg, _msgs, q);
-    setState(() {});
-    _toBottom();
     try {
+      final path = file == null ? null : await _keep(file);
+      final future = ContentEngine.assistantReply(cfg, _msgs, q, attachment: file, attachmentPath: path);
+      if (mounted) setState(() => _attach = null);
+      _toBottom();
       await future;
       final body = jsonEncode(_msgs);
       if (_outId == null) {
@@ -106,7 +150,8 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
       }
     } catch (e) {
       if (mounted) {
-        _ctrl.text = q;
+        _ctrl.text = typed;
+        setState(() => _attach = file);
         toast(context, ContentEngine.errText(e, ar));
       }
     } finally {
@@ -121,7 +166,16 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(tr(context, 'المساعد الذكي', 'AI Assistant')),
-        actions: [IconButton(tooltip: tr(context, 'الثيم والخلفية', 'Theme & background'), onPressed: () => _style.showPicker(context), icon: const Icon(Icons.palette_outlined))],
+        actions: [
+          IconButton(
+              tooltip: tr(context, 'النموذج والموديل', 'Provider & model'),
+              onPressed: () => showModalBottomSheet(
+                  context: context,
+                  showDragHandle: true,
+                  builder: (_) => const SafeArea(
+                      child: Padding(padding: EdgeInsets.all(16), child: ModelPicker()))),
+              icon: const Icon(Icons.tune_rounded)),
+          IconButton(tooltip: tr(context, 'الثيم والخلفية', 'Theme & background'), onPressed: () => _style.showPicker(context), icon: const Icon(Icons.palette_outlined))],
       ),
       body: ChatBackdrop(
         style: _style,
@@ -158,12 +212,38 @@ class _AssistantChatScreenState extends State<AssistantChatScreen> {
                       return ChatBubble(
                         style: _style,
                         mine: mine,
-                        builder: (fg) => SelectableText(m['text'] ?? '', style: TextStyle(color: fg, height: 1.6)),
+                        builder: (fg) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if ((m['mime'] ?? '').startsWith('image/') && File(m['file'] ?? '').existsSync())
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Image.file(File(m['file']!), height: 160, cacheHeight: 480),
+                              )
+                            else if (m['name'] != null)
+                              Text('📎 ${m['name']}', style: TextStyle(color: fg, fontWeight: FontWeight.bold)),
+                            SelectableText(m['text'] ?? '', style: TextStyle(color: fg, height: 1.6)),
+                          ],
+                        ),
                       );
                     },
                   ),
           ),
+          if (_attach != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: InputChip(
+                  avatar: Icon(_attach!.isImage ? Icons.image_outlined : Icons.description_outlined, size: 18),
+                  label: Text(_attach!.name, overflow: TextOverflow.ellipsis),
+                  onDeleted: () => setState(() => _attach = null),
+                ),
+              ),
+            ),
           ChatInputBar(
+            onAttach: _pickAttachment,
             style: _style,
             controller: _ctrl,
             hint: tr(context, 'اكتب سؤالك...', 'Type your question...'),
