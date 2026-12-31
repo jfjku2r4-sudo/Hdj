@@ -8,7 +8,7 @@ flutter create --platforms=android --org com.mohamed.sparkpro --project-name stu
 rm -rf test
 sed -i -E "s#gradle-[0-9.]+-(bin|all)\.zip#gradle-9.5.0-bin.zip#" android/gradle/wrapper/gradle-wrapper.properties
 flutter pub get
-flutter build apk --release --dart-define=CLOUD_URL="${CLOUD_URL:-https://hamo-a8a89-default-rtdb.asia-southeast1.firebasedatabase.app}"
+flutter build apk --release --dart-define=FIREBASE_API_KEY="${FIREBASE_API_KEY:-}" --dart-define=CFG_SECRET="${CFG_SECRET:-}" --dart-define=CLOUD_URL="${CLOUD_URL:-https://hamo-a8a89-default-rtdb.asia-southeast1.firebasedatabase.app}"
 
 echo
 echo "تم! الملف هنا: build/app/outputs/flutter-apk/app-release.apk"
